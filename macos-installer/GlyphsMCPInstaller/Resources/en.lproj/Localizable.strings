@@ -258,6 +258,7 @@
 "Glyphs worker starting" = "Glyphs worker starting";
 "Glyphs worker unavailable" = "Glyphs worker unavailable";
 "Guided setup…" = "Guided setup…";
+"Hello, I am here." = "Hello, I am here.";
 "Help" = "Help";
 "If Glyphs is open, you may need to restart it after installing." = "If Glyphs is open, you may need to restart it after installing.";
 "If enabled, the installer will download the latest plug‑in from GitHub over HTTPS before installing." = "If enabled, the installer will download the latest plug‑in from GitHub over HTTPS before installing.";

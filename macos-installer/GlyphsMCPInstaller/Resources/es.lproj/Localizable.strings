@@ -258,6 +258,7 @@
 "Glyphs worker starting" = "Iniciando el proceso de Glyphs";
 "Glyphs worker unavailable" = "Proceso de Glyphs no disponible";
 "Guided setup…" = "Configuración guiada…";
+"Hello, I am here." = "Hola, estoy aquí.";
 "Help" = "Ayuda";
 "If Glyphs is open, you may need to restart it after installing." = "Si Glyphs está abierto, es posible que debas reiniciarlo después de la instalación.";
 "If enabled, the installer will download the latest plug‑in from GitHub over HTTPS before installing." = "Con esta opción activa, el instalador descargará el complemento más reciente de GitHub mediante HTTPS antes de instalarlo.";

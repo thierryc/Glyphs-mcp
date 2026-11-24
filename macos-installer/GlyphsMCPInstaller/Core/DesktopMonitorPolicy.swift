@@ -13,6 +13,15 @@ public struct DesktopMonitorPolicy {
 
 public enum DesktopLaunchPolicy {
     public static let welcomeCompletedKey = "desktopWelcomeCompleted.v1"
+    private static let menuBarGreetingShownKey = "desktopMenuBarGreetingShown.v1"
+
+    public static func shouldOfferMenuBarGreeting(loginLaunch: Bool, defaults: UserDefaults) -> Bool {
+        !loginLaunch && showsMenuBar(defaults: defaults) && !defaults.bool(forKey: menuBarGreetingShownKey)
+    }
+    public static func recordMenuBarGreetingShown(defaults: UserDefaults) {
+        defaults.set(true, forKey: menuBarGreetingShownKey)
+    }
+
     public static func showsWelcome(loginLaunch: Bool, defaults: UserDefaults) -> Bool {
         !loginLaunch && !defaults.bool(forKey: welcomeCompletedKey)
     }

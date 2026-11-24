@@ -559,6 +559,24 @@ final class DesktopTests: XCTestCase {
         defaults.set(false, forKey: DesktopIdentity.showMenuBarKey)
         XCTAssertFalse(DesktopLaunchPolicy.showsMenuBar(defaults: defaults))
     }
+
+    func testMenuBarGreetingIsOnlyRememberedAfterPresentation() {
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        XCTAssertFalse(DesktopLaunchPolicy.shouldOfferMenuBarGreeting(loginLaunch: true, defaults: defaults))
+        defaults.set(false, forKey: DesktopIdentity.showMenuBarKey)
+        XCTAssertFalse(DesktopLaunchPolicy.shouldOfferMenuBarGreeting(loginLaunch: false, defaults: defaults))
+        defaults.removeObject(forKey: DesktopIdentity.showMenuBarKey)
+        XCTAssertTrue(DesktopLaunchPolicy.shouldOfferMenuBarGreeting(loginLaunch: false, defaults: defaults))
+
+        let reopened = UserDefaults(suiteName: name)!
+        XCTAssertTrue(DesktopLaunchPolicy.shouldOfferMenuBarGreeting(loginLaunch: false, defaults: reopened))
+        DesktopLaunchPolicy.recordMenuBarGreetingShown(defaults: reopened)
+        XCTAssertFalse(DesktopLaunchPolicy.shouldOfferMenuBarGreeting(loginLaunch: false, defaults: UserDefaults(suiteName: name)!))
+        XCTAssertTrue(DesktopLaunchPolicy.showsWelcome(loginLaunch: false, defaults: reopened))
+    }
 }
 
 

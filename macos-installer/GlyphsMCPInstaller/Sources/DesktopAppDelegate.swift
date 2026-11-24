@@ -5,7 +5,7 @@ import SwiftUI
 import GlyphsMCPInstallerCore
 
 @MainActor
-final class DesktopAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class DesktopAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSPopoverDelegate {
     private let initializationStartedAt = Date()
     private var firstPresentationRecorded = false
     let desktop = DesktopModel()
@@ -18,6 +18,9 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var troubleshootingLogs: NSWindow?
     private var statusItem: NSStatusItem?
     private lazy var statusMenu = makeStatusMenu()
+    private var menuBarGreetingTask: Task<Void, Never>?
+    private var menuBarGreeting: NSPopover?
+    private var menuBarGreetingClickMonitors: [Any] = []
     private enum StatusMenuRow: Int {
         case footprint = 110
         case mcp = 2, glyphs, tasks, notice, recovery, server, quit
@@ -84,7 +87,9 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         postUpdateBaseline = PostUpdateOffer.register(build: desktopBuild,
             returningUser: defaults.bool(forKey: DesktopLaunchPolicy.welcomeCompletedKey) || olderInstallation,
             defaults: defaults)
-        if DesktopLaunchPolicy.showsWelcome(loginLaunch: login, defaults: .standard) {
+        if DesktopLaunchPolicy.shouldOfferMenuBarGreeting(loginLaunch: login, defaults: defaults) {
+            scheduleMenuBarGreeting()
+        } else if DesktopLaunchPolicy.showsWelcome(loginLaunch: login, defaults: defaults) {
             initialWelcome = true
             showWelcome()
         } else if DesktopLaunchPolicy.showsDashboard(loginLaunch: login) { showDashboard() }
@@ -98,6 +103,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        dismissMenuBarGreeting()
         if initialWelcome { showWelcome() } else { showDashboard() }
         return true
     }
@@ -106,6 +112,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         installer.operationsBusy ? .terminateCancel : .terminateNow
     }
     func applicationWillTerminate(_ notification: Notification) {
+        dismissMenuBarGreeting()
         desktop.setVisible("statusMenu", false); desktop.setDashboardVisible(false)
         desktop.setMenuBarVisible(false)
         if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
@@ -343,11 +350,84 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             statusItem = item
             updateMenuActivity(desktop.showsActivityDot)
         } else if !visible, let item = statusItem {
+            dismissMenuBarGreeting()
             statusMenu.cancelTracking()
             NSStatusBar.system.removeStatusItem(item); statusItem = nil
             NSApp.setActivationPolicy(.regular)
         }
         desktop.setMenuBarVisible(visible)
+    }
+
+    private func scheduleMenuBarGreeting() {
+        menuBarGreetingTask = Task { [weak self] in
+            // Status items can take a turn to appear, or be hidden by the active app's menu.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(750))
+                guard !Task.isCancelled, self?.showMenuBarGreetingIfVisible() == false else { return }
+            }
+        }
+    }
+
+    private func showMenuBarGreetingIfVisible() -> Bool {
+        guard let item = statusItem, item.isVisible,
+              let button = item.button, let window = button.window,
+              window.isVisible, window.occlusionState.contains(.visible),
+              !button.visibleRect.isEmpty,
+              window.screen?.frame.contains(window.convertToScreen(button.convert(button.bounds, to: nil))) == true
+        else { return false }
+
+        let label = NSTextField(labelWithString: NSLocalizedString("Hello, I am here.", comment: "First-launch menu bar greeting"))
+        label.sizeToFit()
+        label.setFrameOrigin(NSPoint(x: 12, y: 10))
+        let content = NSViewController()
+        content.view = NSView(frame: label.frame.insetBy(dx: -12, dy: -10))
+        content.view.addSubview(label)
+
+        let popover = NSPopover()
+        popover.behavior = .applicationDefined
+        popover.animates = false
+        popover.contentViewController = content
+        popover.contentSize = content.view.frame.size
+        popover.delegate = self
+        menuBarGreeting = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: button.isFlipped ? .maxY : .minY)
+        return popover.isShown
+    }
+
+    private func dismissMenuBarGreeting() {
+        menuBarGreetingTask?.cancel()
+        menuBarGreetingTask = nil
+        menuBarGreeting?.close()
+        menuBarGreeting = nil
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        guard let popover = notification.object as? NSPopover, popover === menuBarGreeting else { return }
+        menuBarGreetingTask = nil
+        DesktopLaunchPolicy.recordMenuBarGreetingShown(defaults: .standard)
+
+        // A click in the already-active app must dismiss the bubble and still reach that app.
+        let mouseDown: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let dismissOutside: (NSEvent) -> Void = { [weak self, weak popover] event in
+            guard let self, let popover, popover === self.menuBarGreeting,
+                  let window = popover.contentViewController?.view.window,
+                  event.window !== window else { return }
+            self.dismissMenuBarGreeting()
+        }
+        menuBarGreetingClickMonitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: mouseDown, handler: dismissOutside),
+            NSEvent.addLocalMonitorForEvents(matching: mouseDown) { event in
+                dismissOutside(event)
+                return event
+            },
+        ].compactMap { $0 }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        guard let popover = notification.object as? NSPopover, popover === menuBarGreeting else { return }
+        menuBarGreetingClickMonitors.forEach(NSEvent.removeMonitor)
+        menuBarGreetingClickMonitors.removeAll()
+        menuBarGreeting = nil
     }
 
     private func updateMenuActivity(_ active: Bool) {
@@ -446,6 +526,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === statusMenu else { return }
+        dismissMenuBarGreeting()
         updateStatusMenu()
         desktop.setVisible("statusMenu", true)
     }
