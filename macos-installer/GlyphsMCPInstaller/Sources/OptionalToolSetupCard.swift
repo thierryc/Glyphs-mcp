@@ -164,7 +164,12 @@ struct BeztraceSetupView: View {
         } else if installer.checkingPython {
             ProgressView("Checking Glyphs Python…").controlSize(.small)
         } else if !installer.pythonReady {
-            Text("Install Python from the Modules tab in Glyphs’ Plugin Manager. Reopen Glyphs, then check again.")
+            if let error = installer.pythonSetupError {
+                Text("Python check needs attention").fontWeight(.semibold)
+                Text(verbatim: error).foregroundStyle(.orange).textSelection(.enabled)
+            } else {
+                Text("Set up Python in Glyphs")
+            }
             DesktopActionRow {
                 DesktopActionButton(title: "Open Python in Plugin Manager", action: installer.openPythonInPluginManager)
                 DesktopActionButton(title: "Check again", action: installer.checkGlyphsPython)

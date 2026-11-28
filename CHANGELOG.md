@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.9.1 — build 97
+
+- Beztrace setup shows the Python verifier’s error when the check fails and lets you copy the message or retry the check.
+- On the first manual launch, Glyphs MCP shows a one-time “Hello, I am here.” bubble beneath its macOS menu bar icon as soon as the icon is visible. The current app keeps keyboard focus. Click outside to dismiss the bubble, or click the icon once to dismiss it and open the usual menu.
+
 ## 2.9.0 — stable release, build 96, 20 November 2026
 
 - Added a post-update wizard for verified Glyphs components and managed agent skills, with a manual Setup option. Newly shipped optional items, including catalog skills, require opt-in.

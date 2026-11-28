@@ -383,7 +383,10 @@ final class InstallerViewModel: ObservableObject {
                 let response = (try? JSONSerialization.jsonObject(with: result.stdoutData)) as? [String: Any]
                 guard result.exitCode == 0, response?["ok"] as? Bool == true else {
                     let detail = (response?["error"] as? [String: Any])?["message"] as? String
-                    let message = detail ?? result.stderr
+                    let output = (detail ?? result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let message = output.isEmpty
+                        ? ProcessCommandError.noResult(executable: helper.lastPathComponent).presentationDescription()
+                        : output
                     self.pythonSession.finish(checkToken, state: .failed(message, canSkip: payloadReady), detection: detection)
                     throw InstallerError.userFacing(message)
                 }

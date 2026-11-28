@@ -355,7 +355,16 @@ print('GLYPHS_MCP_NATIVE_READY:3.14.6')
     assert not list(app.rglob('__pycache__'))
 
 
-def test_native_python_preflight_reports_glyphs_version_and_rejects_missing_configuration(tmp_path, monkeypatch):
+@pytest.mark.parametrize('result,expected_error', [
+    (SimpleNamespace(returncode=1, stdout='', stderr='No Python framework path configured.'),
+     'Glyphs Python check exited with status 1.\nNo Python framework path configured.'),
+    (SimpleNamespace(returncode=1, stdout='Could not start Glyphs scripting.', stderr=''),
+     'Glyphs Python check exited with status 1.\nCould not start Glyphs scripting.'),
+    (SimpleNamespace(returncode=-11, stdout='', stderr=''), 'Glyphs Python check exited with status -11.'),
+    (SimpleNamespace(returncode=0, stdout='GLYPHS_MCP_NATIVE_READY:\n', stderr=''),
+     'Glyphs Python check did not report a Python version.'),
+])
+def test_native_python_preflight_reports_glyphs_version_and_failure_details(tmp_path, monkeypatch, result, expected_error):
     import install_simple_v2 as installer
     output = tmp_path / 'payload'
     output.mkdir()
@@ -373,11 +382,10 @@ def test_native_python_preflight_reports_glyphs_version_and_rejects_missing_conf
     monkeypatch.setattr(installer.subprocess, 'run', ready)
     assert installer.preflight(output, app) == '3.14.6'
     assert calls[0][calls[0].index('--app') + 1] == str(app)
-    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k:
-        SimpleNamespace(returncode=1, stdout='', stderr='No Python framework path configured.'))
-    with pytest.raises(ValueError, match='Plugin Manager → Modules') as failure:
+    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: result)
+    with pytest.raises(ValueError) as failure:
         installer.preflight(output, app)
-    assert 'No Python framework path configured' in str(failure.value)
+    assert str(failure.value) == expected_error
     assert not (tmp_path / 'home').exists()
 
 

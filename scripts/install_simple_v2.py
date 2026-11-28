@@ -523,10 +523,17 @@ def _preflight(build, application, diagnostics):
     diagnostics.emit("python.native-result", exitCode=result.returncode,
                      stdout=result.stdout, stderr=result.stderr,
                      stdoutCharacters=len(result.stdout), stderrCharacters=len(result.stderr))
-    if result.returncode or 'GLYPHS_MCP_NATIVE_READY' not in result.stdout:
-        raise ValueError('Glyphs scripting is not ready. Install Python from Window → Plugin Manager → Modules in Glyphs, relaunch Glyphs, select the Python marked “(Glyphs)” in Settings → Addons, then relaunch and check again. '+result.stderr[-600:])
-    version = next(line.split(':', 1)[1].strip() for line in result.stdout.splitlines()
-                   if line.startswith('GLYPHS_MCP_NATIVE_READY:'))
+    ready_prefix = 'GLYPHS_MCP_NATIVE_READY:'
+    output_lines = result.stdout.splitlines()
+    version = next((line.removeprefix(ready_prefix).strip() for line in output_lines
+                    if line.startswith(ready_prefix)), '')
+    if result.returncode or not version:
+        summary = (f'Glyphs Python check exited with status {result.returncode}.' if result.returncode
+                   else 'Glyphs Python check did not report a Python version.')
+        output = '\n'.join(line for line in output_lines
+                           if not line.startswith(('GLYPHS_MCP_NATIVE_CONTEXT:', ready_prefix)))
+        detail = result.stderr.strip() or output.strip()
+        raise ValueError(f'{summary}\n{detail[-600:]}' if detail else summary)
     diagnostics.emit("python.check-passed", nativePythonVersion=version)
     return version
 
