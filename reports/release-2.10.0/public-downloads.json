@@ -1,0 +1,42 @@
+{
+  "tag": "v2.10.0",
+  "checkedAt": "2026-12-01T14:03:57.216412+00:00",
+  "assets": [
+    {
+      "name": "Glyphs-MCP-2.10.0.dmg",
+      "size": 162658159,
+      "sha256": "c7e3183a44d19cb9ec5d6be1ec5049bb4f2bf491e7f1c92c0ad6ed98e3338878",
+      "url": "https://github.com/thierryc/Glyphs-mcp/releases/download/v2.10.0/Glyphs-MCP-2.10.0.dmg"
+    },
+    {
+      "name": "Glyphs-MCP-2.10.0.zip",
+      "size": 160301636,
+      "sha256": "93faa7d5abfb481e60b42e30d188803964e8ea0c479c2c96c1ad46a43d415def",
+      "url": "https://github.com/thierryc/Glyphs-mcp/releases/download/v2.10.0/Glyphs-MCP-2.10.0.zip"
+    },
+    {
+      "name": "appcast.xml",
+      "size": 1353,
+      "sha256": "b66e4ecaea00f4b2e7ea34f02562745d0ac1aea88689307729b11bbd56f1fd54",
+      "url": "https://github.com/thierryc/Glyphs-mcp/releases/download/v2.10.0/appcast.xml"
+    },
+    {
+      "name": "Glyphs-MCP-latest.dmg",
+      "size": 162658159,
+      "sha256": "c7e3183a44d19cb9ec5d6be1ec5049bb4f2bf491e7f1c92c0ad6ed98e3338878",
+      "url": "https://github.com/thierryc/Glyphs-mcp/releases/download/v2.10.0/Glyphs-MCP-latest.dmg"
+    },
+    {
+      "name": "Glyphs.MCP.zip",
+      "size": 160301636,
+      "sha256": "e98f1e279d7de24674cc8f2203245d537b5b31db88ac6893191de7bf25044c8e",
+      "url": "https://github.com/thierryc/Glyphs-mcp/releases/download/v2.10.0/Glyphs.MCP.zip"
+    },
+    {
+      "name": "SHA256SUMS",
+      "size": 423,
+      "sha256": "cf86907de4e86a1726acade34a7f14d8d04068a7e8545812360bdb73268db5e3",
+      "url": "https://github.com/thierryc/Glyphs-mcp/releases/download/v2.10.0/SHA256SUMS"
+    }
+  ]
+}

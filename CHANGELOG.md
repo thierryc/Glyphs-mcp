@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.10.0 — build 99
+## 2.10.0 — stable release, build 99, 1 December 2026
 
 - After successful component changes, Setup removes older completed installer backups and keeps the rollback copies referenced by the current and preceding installation receipts.
 

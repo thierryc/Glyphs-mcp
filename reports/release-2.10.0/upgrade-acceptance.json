@@ -1,0 +1,13 @@
+{
+  "checkedAt": "2026-12-01T14:02:27.399882+00:00",
+  "baselineBuild": 97,
+  "updatedBuild": 99,
+  "localSignedFeed": true,
+  "archiveDownloaded": true,
+  "exactSignedAppVerified": true,
+  "baselineAppSHA256": "d628fb4e1639b7a7cf224d16c700f054b1972a4c9a75e5f29347300db2b4abce",
+  "signedArchiveSHA256": "93faa7d5abfb481e60b42e30d188803964e8ea0c479c2c96c1ad46a43d415def",
+  "signedAppcastSHA256": "b66e4ecaea00f4b2e7ea34f02562745d0ac1aea88689307729b11bbd56f1fd54",
+  "updatedAppSHA256": "20661bdf7fa635261985fac753b5637fa54be84ce306fd742172b3b29be410bf",
+  "appRelaunched": false
+}
