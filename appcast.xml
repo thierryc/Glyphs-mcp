@@ -5,15 +5,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <title>Glyphs MCP Desktop</title>
     <link>https://github.com/thierryc/Glyphs-mcp</link>
     <item>
-      <title>Glyphs MCP 2.10.0</title>
-      <sparkle:version>99</sparkle:version>
-      <sparkle:shortVersionString>2.10.0</sparkle:shortVersionString>
+      <title>Glyphs MCP 2.10.1</title>
+      <sparkle:version>100</sparkle:version>
+      <sparkle:shortVersionString>2.10.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <description>The desktop application manages components, sidecar activity and local font projects. Component migration is a separate installation step.</description>
-      <enclosure url="https://github.com/thierryc/Glyphs-mcp/releases/download/v2.10.0/Glyphs-MCP-2.10.0.zip" sparkle:edSignature="lNcwRTf+j0msuY7KxaEISC1b7vhpK7Cy2KqRBynzqhnlZ2nm1FpIslbAsYepLnV8cyNzmKZmsm/E/WqPekPIAQ==" length="160301636" type="application/octet-stream"></enclosure>
+      <enclosure url="https://github.com/thierryc/Glyphs-mcp/releases/download/v2.10.1/Glyphs-MCP-2.10.1.zip" sparkle:edSignature="8yddRI9FylnStQ4dQUt4oueQR43TYRwve0Z1Ow9Bk3WlNt37cSdEDvzZZmADGIVXwkCIAf7wi/HY3M3aiY5QDA==" length="160290290" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 9qU9ELnzbOYpdP6TSyJ3oloUnGR9YBsRAAkRb422EdqHjqpb+meEfMQnCioYAFkCV1C5lAA6oMnANUp8dX6IDw==
-length: 1209
+edSignature: VQCgyauyegjK+fO2KvWx3uTZ+uZU2GFPud30UNK1C3fZRL6IMq3pI82fKl0XQ+APO3ew6Lc6Vka7aNUBk3AaBA==
+length: 1210
 -->
