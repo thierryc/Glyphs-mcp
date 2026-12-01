@@ -3,7 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import fcntl
 import importlib.util
 import json
@@ -23,10 +23,26 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from build_simple_v2 import _identity
-from installation_transaction import InstallationTransaction, write_json
+from installation_transaction import InstallationTransaction, clean_finished_transactions, write_json
 
 LABEL = 'com.ap.cx.glyphs-mcp-sidecar'
 COMPONENTS = ('mcp', 'curve-inspector', 'reference-inspector')
+
+
+@contextmanager
+def installation_lock(root, *, create=False):
+    with (root/'.install.lock').open('a' if create else 'rb') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError('Another installation is already running') from error
+        yield
+
+
+def cleanup_backups(home, *, apply=False):
+    root = Path(home).expanduser().resolve()/'Library/Application Support/Glyphs MCP/lean-v2'
+    with installation_lock(root):
+        return clean_finished_transactions(root, apply=apply)
 
 
 def restart_agent(agent, uid):
@@ -194,9 +210,7 @@ def install(build, home, python, application, companions=(), *, mcp=True, remove
             if path.is_symlink():
                 raise ValueError('A linked installation needs review in Setup.')
     root.mkdir(parents=True, exist_ok=True)
-    with (root/'.install.lock').open('a') as lock, ExitStack() as controls:
-        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error: raise RuntimeError('Another installation is already running') from error
+    with installation_lock(root, create=True), ExitStack() as controls:
         allowed = {root/'sidecar', root/'runtime', root/'installation.json',
                    home/'Library/LaunchAgents'/(LABEL+'.plist'),
                    *(plugins/name for name in expected.values()),
@@ -251,8 +265,14 @@ def install(build, home, python, application, companions=(), *, mcp=True, remove
             sources.append((build/'sidecar', root/'sidecar', manifest['sidecar']['identity']))
         sources.extend((build/bundles[name]['bundle'], plugins/bundles[name]['bundle'], bundles[name]['identity'])
                        for name in COMPONENTS if name in replaced)
-        return _replace(build, home, root, plugins, application, manifest, selected, removed, replaced,
-                        sources, python, runtime, start, controller, reviewed=reviewed_components is not None)
+        result = _replace(build, home, root, plugins, application, manifest, selected, removed, replaced,
+                          sources, python, runtime, start, controller, reviewed=reviewed_components is not None)
+        controls.close()  # Only the installer lock is needed to prune old backups.
+        try:
+            clean_finished_transactions(root, apply=True)
+        except (OSError, ValueError) as error:
+            print(f'Could not clean up older installation backups: {error}', file=sys.stderr)
+        return result
 
 
 def verify_reviewed_components(root, plugins, names, existing, reviewed, runtime, bundles, bundled_sidecar):
@@ -543,7 +563,9 @@ def main():
     parser.add_argument('--build',type=Path,default=Path(__file__).resolve().parents[1]/'build/simple-v2')
     parser.add_argument('--home',type=Path,default=Path.home())
     parser.add_argument('--python',type=Path)
-    parser.add_argument('--glyphs-app',required=True,type=Path)
+    parser.add_argument('--glyphs-app',type=Path)
+    parser.add_argument('--cleanup-backups', choices=('preview', 'apply'),
+                        help='List or remove older completed installation backups without running setup.')
     parser.add_argument('--companion',action='append',default=[])
     parser.add_argument('--no-mcp',action='store_true')
     parser.add_argument('--remove',action='append',default=[],choices=COMPONENTS)
@@ -557,6 +579,15 @@ def main():
                         help='Install without verifying Glyphs scripting Python; retain all installation checks.')
     parser.add_argument('--diagnostic-id', help='Correlate setup evidence with a desktop operation.')
     args=parser.parse_args()
+    if args.cleanup_backups:
+        try:
+            result = cleanup_backups(args.home, apply=args.cleanup_backups == 'apply')
+        except (OSError, RuntimeError, ValueError) as error:
+            parser.exit(1, f'Could not clean up installation backups: {error}\n')
+        print(json.dumps(result, indent=2))
+        return
+    if args.glyphs_app is None:
+        parser.error('--glyphs-app is required for installation and preflight')
     reviewed = {}
     for entry in args.expect_component:
         component, _, identity = entry.partition('=')

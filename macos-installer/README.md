@@ -58,6 +58,22 @@ reading upgrade choices. Ports, automatic start, authentication and welcome
 preferences remain outside component replacement. Unrelated files are retained.
 The Mac's normal Glyphs quit/save workflow must finish before replacement.
 
+After a successful component change, Setup rotates completed installer
+transactions. It keeps the rollback named by the current receipt and the one
+named by the preceding receipt if available. A dedicated cleanup command can
+also reclaim older transactions from an existing installation. Preview the
+directories first, then use `apply` when ready to delete them:
+
+```sh
+python3 -B scripts/install_simple_v2.py --cleanup-backups preview
+python3 -B scripts/install_simple_v2.py --cleanup-backups apply
+```
+
+Both commands use the installation lock. They operate on recognized installer
+transactions under `lean-v2` and defer cleanup while installation recovery is
+pending. Manually archived app bundles, historical recovery copies and task
+data have their own lifecycles.
+
 The v2 payload is Glyphs 4-only. Glyphs 3 retains its separate v1.11.0
 release, original Python dependency installation and version-specific skills;
 the pinned v1 source metadata remains unchanged and is not embedded in this

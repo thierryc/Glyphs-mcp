@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.10.0 — build 99
+
+- After successful component changes, Setup removes older completed installer backups and keeps the rollback copies referenced by the current and preceding installation receipts.
+
 ## 2.9.1 — stable release, build 97, 28 November 2026
 
 - Beztrace setup shows the Python verifier’s error when the check fails and lets you copy the message or retry the check.

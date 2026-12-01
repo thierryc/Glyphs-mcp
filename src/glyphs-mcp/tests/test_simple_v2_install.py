@@ -140,6 +140,52 @@ def fixture_install(tmp_path):
     return output, tmp_path/'home', app
 
 
+def test_successful_install_keeps_the_current_and_previous_rollback(tmp_path):
+    output, home, app = fixture_install(tmp_path)
+    first = install(output, home, Path(sys.executable), app)
+    second = install(output, home, Path(sys.executable), app)
+    third = install(output, home, Path(sys.executable), app)
+
+    assert not Path(first['backup']).parent.exists()
+    assert Path(second['backup']).is_dir()
+    assert Path(third['backup']).is_dir()
+    assert json.loads((Path(third['backup'])/'installation.json').read_text()) == second
+
+
+def test_backup_cleanup_cli_dry_run_and_apply(tmp_path):
+    from installation_transaction import InstallationTransaction, write_json
+
+    output, home, app = fixture_install(tmp_path)
+    receipt = install(output, home, Path(sys.executable), app)
+    retained = Path(receipt['backup']).parent
+    root = retained.parent
+    jobs = root/'jobs'
+    jobs.mkdir()
+    (jobs/'state.json').write_text('keep task data')
+    unknown = root/'transaction-abcdefgh'
+    unknown.mkdir()
+    (unknown/'journal.json').write_text('invalid')
+    alias = root/'transaction-ijklmnop'
+    alias.symlink_to(retained, target_is_directory=True)
+    restored = InstallationTransaction(root, [(None, root/'runtime')])
+    restored.rollback()
+    older = InstallationTransaction(root, [(None, root/'sidecar')])
+    older.data['state'] = 'committed'
+    write_json(older.journal, older.data)
+
+    command = [sys.executable, '-I', '-B', str(REPO/'scripts/install_simple_v2.py'),
+               '--home', str(home), '--cleanup-backups']
+    preview = json.loads(subprocess.check_output([*command, 'preview'], text=True))
+    assert preview == {'applied': False, 'retained': [str(retained)],
+                       'candidates': sorted(map(str, (restored.root, older.root)))}
+    assert restored.root.is_dir() and older.root.is_dir()
+    assert json.loads(subprocess.check_output([*command, 'apply'], text=True)) == dict(preview, applied=True)
+    assert not restored.root.exists() and not older.root.exists()
+    assert unknown.is_dir() and alias.is_symlink() and retained.is_dir()
+    assert (jobs/'state.json').read_text() == 'keep task data'
+    assert json.loads(subprocess.check_output([*command, 'apply'], text=True))['candidates'] == []
+
+
 @pytest.mark.parametrize('remaining', [[], ['curve-inspector']])
 def test_remove_and_reinstall_retains_service_preferences(tmp_path, remaining):
     from install_simple_v2 import COMPONENTS
@@ -252,6 +298,9 @@ def test_failed_upgrade_restores_agent_receipt_components_and_unrelated_files(tm
         if Path(path) == root/'sidecar': raise RuntimeError('verification failed')
         return original(path)
     monkeypatch.setattr(installer,'_identity',fail_installed)
+    def unexpected_cleanup(*args, **kwargs):
+        pytest.fail('Backup cleanup must follow a successful installation')
+    monkeypatch.setattr(installer, 'clean_finished_transactions', unexpected_cleanup)
     with pytest.raises(RuntimeError,match='verification failed'):
         install(output,home,Path(sys.executable),app,['curve-inspector','reference-inspector'])
     assert {p:_identity(p) for p in paths} == before
@@ -308,6 +357,7 @@ def test_reviewed_update_respects_selection_and_refuses_a_changed_destination(tm
 
 def test_interrupted_upgrade_recovers_receipt_before_choosing_components(tmp_path):
     import json
+    from install_simple_v2 import cleanup_backups, installation_lock
     from installation_transaction import InstallationTransaction
     output, home, app = fixture_install(tmp_path)
     install(output,home,None,app,['curve-inspector'],mcp=False)
@@ -316,6 +366,11 @@ def test_interrupted_upgrade_recovers_receipt_before_choosing_components(tmp_pat
     transaction=InstallationTransaction(root,[(damaged,receipt)])
     transaction.data['state']='applying'; transaction.data['entries'][0]['started']=True
     transaction.journal.write_text(json.dumps(transaction.data))
+    with installation_lock(root), pytest.raises(RuntimeError, match='Another installation'):
+        cleanup_backups(home, apply=True)
+    with pytest.raises(ValueError, match='Finish installation recovery'):
+        cleanup_backups(home, apply=True)
+    assert transaction.journal.exists()
     receipt.rename(transaction.backup/receipt.name); Path(transaction.data['entries'][0]['stage']).rename(receipt)
     result=install(output,home,None,app,mcp=False)
     assert result['components'] == ['curve-inspector']

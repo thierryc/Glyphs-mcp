@@ -2,10 +2,15 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import tempfile
 from pathlib import Path
+
+
+TRANSACTION_NAME = re.compile(r'transaction-[a-z0-9_]{8}')
+FINISHED_STATES = ('committed', 'restored')
 
 
 def exists(path):
@@ -42,6 +47,68 @@ def matches_file(path, signature):
         if signature is None or not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             return False
         return file_signature(stream.read(signature[0] + 1)) == signature
+
+
+def _receipt_transaction(root, receipt):
+    if receipt.is_symlink() or not receipt.is_file():
+        return None
+    record = json.loads(receipt.read_text())
+    reference = record.get('backup') if isinstance(record, dict) else None
+    if not isinstance(reference, str):
+        return None
+    transaction = Path(reference).parent
+    if (Path(reference).name == 'backup' and transaction.parent == root
+            and TRANSACTION_NAME.fullmatch(transaction.name)):
+        return transaction
+    return None
+
+
+def clean_finished_transactions(root, *, apply=False):
+    """Rotate installer-owned backups while the caller holds the install lock."""
+    if root != root.resolve():
+        raise ValueError('Backup cleanup requires an ordinary installation directory')
+    current = _receipt_transaction(root, root/'installation.json')
+    if current is None or current.is_symlink() or not current.is_dir():
+        raise ValueError('The installation receipt does not identify a local transaction backup')
+    backup = current/'backup'
+    if backup.is_symlink() or not backup.is_dir():
+        raise ValueError('The current transaction backup is unavailable')
+    # The receipt restored by the current transaction can point to one older backup.
+    previous = _receipt_transaction(root, backup/'installation.json')
+    retained = {current}
+    if previous is not None and not previous.is_symlink() and previous.is_dir():
+        retained.add(previous)
+
+    candidates = []
+    for directory in sorted(root.iterdir()):
+        if not TRANSACTION_NAME.fullmatch(directory.name) or directory.is_symlink() or not directory.is_dir():
+            continue
+        journal = directory/'journal.json'
+        if journal.is_symlink() or not journal.is_file():
+            continue
+        try:
+            record = json.loads(journal.read_text())
+        except ValueError:
+            continue
+        entries = record.get('entries') if isinstance(record, dict) else None
+        if not isinstance(entries, list) or not entries or not all(
+            isinstance(entry, dict) and isinstance(entry.get('backup'), str)
+            and Path(entry['backup']).parent == directory/'backup'
+            for entry in entries
+        ):
+            continue
+        if record.get('state') not in FINISHED_STATES:
+            raise ValueError('Finish installation recovery before cleaning backups')
+        if directory not in retained:
+            candidates.append(directory)
+
+    if apply:
+        for directory in candidates:
+            # Remove bulk data first so a retry can still identify the transaction.
+            remove(directory/'backup')
+            remove(directory/'stage')
+            remove(directory)
+    return {'applied': apply, 'retained': sorted(map(str, retained)), 'candidates': list(map(str, candidates))}
 
 
 class InstallationTransaction:
@@ -106,7 +173,7 @@ class InstallationTransaction:
             self.rollback()
             raise
         finally:
-            if self.data['state'] in ('committed', 'restored'): remove(self.stage)
+            if self.data['state'] in FINISHED_STATES: remove(self.stage)
 
     def rollback(self):
         failures = []
@@ -136,7 +203,7 @@ class InstallationTransaction:
         recovered = []
         for journal in Path(root).glob('transaction-*/journal.json'):
             data = json.loads(journal.read_text())
-            if data['state'] in ('committed', 'restored'): continue
+            if data['state'] in FINISHED_STATES: continue
             for entry in data['entries']:
                 if Path(entry['target']) not in allowed_targets:
                     raise ValueError('Recovery journal has an unmanaged destination')
