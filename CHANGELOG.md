@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.10.1 — build 100
+
+- Fixed the Glyphs Python check on macOS when no Python framework preference is saved. Beztrace setup can now find and verify the default Python installed through Glyphs’ Plugin Manager.
+
 ## 2.10.0 — stable release, build 99, 1 December 2026
 
 - After successful component changes, Setup removes older completed installer backups and keeps the rollback copies referenced by the current and preceding installation receipts.

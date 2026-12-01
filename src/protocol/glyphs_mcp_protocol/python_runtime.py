@@ -48,8 +48,9 @@ def python_arguments(application, *, home=None, diagnostic=None):
     if not is_glyphs4_application(metadata):
         emit("python.selection", source="cli-preference", reason="unsupported-default-module-domain")
         return []
+    preference_key = "GSPythonFrameworkPath"
     result = subprocess.run(
-        ["/usr/bin/defaults", "read", identifier, "GSPythonFrameworkPath"],
+        ["/usr/bin/defaults", "read", identifier, preference_key],
         capture_output=True, text=True, timeout=5,
     )
     candidates = []
@@ -64,7 +65,7 @@ def python_arguments(application, *, home=None, diagnostic=None):
         if diagnostic is not None:
             try:
                 selected_path = Path(selected).expanduser() if selected else None
-                emit("python.preference", domain=identifier, key="GSPythonFrameworkPath", state="present" if selected else "empty",
+                emit("python.preference", domain=identifier, key=preference_key, state="present" if selected else "empty",
                      selectedPath=selected, settingPath=observation(selected_path) if selected_path else None,
                      selectedFramework=observation(selected_path if selected_path.is_file() else selected_path / "Python")
                      if selected_path else None)
@@ -74,10 +75,17 @@ def python_arguments(application, *, home=None, diagnostic=None):
         # Let the CLI honor explicit paths, including broken/disabled settings;
         # detecting a module is not permission to change the user's selection.
         return []
-    if "does not exist" not in result.stderr:
+    error = result.stderr.strip()
+    # The defaults command reports missing preferences differently across macOS versions.
+    legacy_missing = "The domain/default pair" in error and error.removesuffix(".").endswith("does not exist")
+    preference_missing = legacy_missing or error in {
+        f"Error: Could not find key '{preference_key}' in domain '{identifier}'.",
+        f"Error: Domain '{identifier}' not found.",
+    }
+    if not preference_missing:
         emit("python.preference", domain=identifier, state="read-error", exitCode=result.returncode, stderr=result.stderr)
-        raise ValueError("Could not read the selected Glyphs Python setting: " + result.stderr.strip())
-    emit("python.preference", domain=identifier, key="GSPythonFrameworkPath", state="absent", exitCode=result.returncode)
+        raise ValueError("Could not read the selected Glyphs Python setting: " + error)
+    emit("python.preference", domain=identifier, key=preference_key, state="absent", exitCode=result.returncode)
     for framework in candidates:
         if framework.is_file():
             selected = str(framework.resolve())

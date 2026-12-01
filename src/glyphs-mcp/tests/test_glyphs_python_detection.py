@@ -31,12 +31,17 @@ def fixture(tmp_path, identifier='com.GeorgSeifert.Glyphs4'):
 
 
 @pytest.mark.parametrize('identifier', ['com.GeorgSeifert.Glyphs4', 'com.GeorgSeifert.Glyphs4Beta', 'com.GeorgSeifert.GlyphsBeta'])
-def test_installed_default_without_saved_preference(tmp_path, monkeypatch, identifier):
+@pytest.mark.parametrize('error', [
+    'The domain/default pair of ({domain}, GSPythonFrameworkPath) does not exist',
+    "Error: Could not find key 'GSPythonFrameworkPath' in domain '{domain}'.",
+    "Error: Domain '{domain}' not found.",
+])
+def test_installed_default_without_saved_preference(tmp_path, monkeypatch, identifier, error):
     app, home, python = fixture(tmp_path, identifier)
     calls = []
     def defaults(command, **kwargs):
         calls.append(command)
-        return SimpleNamespace(returncode=1, stdout='', stderr='The domain/default pair does not exist')
+        return SimpleNamespace(returncode=1, stdout='', stderr=error.format(domain=identifier))
     monkeypatch.setattr(runtime.subprocess, 'run', defaults)
     assert runtime.python_arguments(app, home=home) == ['--python', str(python)]
     assert calls == [['/usr/bin/defaults', 'read', identifier, 'GSPythonFrameworkPath']]
@@ -50,10 +55,16 @@ def test_explicit_selection_is_never_overridden(tmp_path, monkeypatch, selection
     assert runtime.python_arguments(app, home=home) == []
 
 
-def test_failed_preference_read_does_not_select_another_python(tmp_path, monkeypatch):
+@pytest.mark.parametrize('error', [
+    'Permission denied',
+    'The preferences service does not exist',
+    "Error: Could not find key 'OtherKey' in domain 'com.GeorgSeifert.Glyphs4'.",
+    "Error: Could not find key 'GSPythonFrameworkPath' in domain 'com.GeorgSeifert.Glyphs4Beta'.",
+])
+def test_failed_preference_read_does_not_select_another_python(tmp_path, monkeypatch, error):
     app, home, _ = fixture(tmp_path)
     monkeypatch.setattr(runtime.subprocess, 'run', lambda *a, **k:
-        SimpleNamespace(returncode=1, stdout='', stderr='Permission denied'))
+        SimpleNamespace(returncode=1, stdout='', stderr=error))
     with pytest.raises(ValueError, match='Could not read'):
         runtime.python_arguments(app, home=home)
 
@@ -90,7 +101,8 @@ def test_preflight_uses_shipped_default_resolver_without_writing_payload(tmp_pat
     def run(command, **kwargs):
         commands.append(command)
         if command[0] == '/usr/bin/defaults':
-            return SimpleNamespace(returncode=1, stdout='', stderr='The domain/default pair does not exist')
+            return SimpleNamespace(returncode=1, stdout='', stderr=
+                "Error: Could not find key 'GSPythonFrameworkPath' in domain 'com.GeorgSeifert.Glyphs4'.")
         assert command[command.index('--python') + 1] == str(python)
         assert kwargs['env']['PYTHONDONTWRITEBYTECODE'] == '1'
         return SimpleNamespace(returncode=0, stdout='GLYPHS_MCP_NATIVE_READY:3.14.6\n', stderr='')
