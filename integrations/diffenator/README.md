@@ -67,6 +67,29 @@ inventory, version, directory, team ID and trust subjects. Qualification must
 include the Python executable and native dependencies; manifest claims alone
 do not establish trust. Publishing those assets is a separate release action.
 
-Until those assets exist, Setup presents the pending qualification explanation
-and leaves installation disabled. The runtime does not modify the sidecar's
-Python or Glyphs' scripting environment.
+## Remaining qualification work
+
+The [archived arm64 audit](../../reports/diffenator-arm64-2.3.0/license-audit.json)
+found license files for 44 of 45 wheels. The recorded inputs did not establish
+redistribution terms for `youseedee 0.7.0`. The archived candidate's nine offline
+comparisons, signing, notarization and managed lifecycle results apply only to
+that archive. The desktop macOS 14.6.1 upgrade test excluded Diffenator.
+
+1. Maintain a fork that replaces `youseedee` with an independently written
+   reader for the bundled Unicode data. Check Unicode lookups offline.
+2. Pin the replacement revision in the build and verification code. Regenerate
+   dependency locks, hashes, provenance, and the complete license bundle.
+3. Rebuild, sign and notarize the exact release archive. Verify the team,
+   Gatekeeper acceptance and inventory of Python and all native dependencies.
+4. Run all nine comparison fixtures offline, plus managed install, update,
+   removal, reinstall, relocation, cancellation and report publication.
+   Establish the minimum supported macOS version on a clean guest, including
+   the pending 14.6.1 VM check if targeting that version. Intel is outside
+   the current arm64 scope and requires separate qualification.
+5. Verify the signed desktop upgrade and Setup flow with the new runtime.
+   Publish the optional archive separately and verify anonymous download,
+   size and checksum before enabling its production catalog entry and Setup card.
+
+While distribution is deferred, Setup omits Diffenator. A sidecar with no
+managed installation reports `comparisonWorker.state=deferred` without an
+error. The runtime uses its own Python and leaves Glyphs' environment unchanged.

@@ -52,6 +52,32 @@
       "displayName": "Glyphs Spacing"
     },
     {
+      "id": "builtin:glyphs-mcp-spacecraft",
+      "name": "glyphs-mcp-spacecraft",
+      "description": "Use local Spacecraft 2 or Space Craft 2 to space or kern a Glyphs 4 font through Glyphs MCP. Review each master, preserve components, and verify spacing before kerning.",
+      "author": "Glyphs MCP contributors",
+      "license": "Apache-2.0; supporting resources retain their original licenses",
+      "classification": "curated",
+      "source": {
+        "repository": "https://github.com/thierryc/Glyphs-mcp",
+        "directory": "skills/glyphs-mcp-spacecraft",
+        "revision": "bec227ac8bd11fbe60f0c9377ed4a58995ba0ea7"
+      },
+      "compatibleClients": [
+        "codex",
+        "cursor",
+        "claudeCode",
+        "chatgpt",
+        "claude"
+      ],
+      "requirements": [
+        "Glyphs MCP v2 and Glyphs 4 for live font workflows. Hosted clients require separately configured access to the local bridge.",
+        "Requires a separately available local Spacecraft 2 review archive and its Python environment."
+      ],
+      "bundled": true,
+      "displayName": "Glyphs Spacecraft"
+    },
+    {
       "id": "builtin:glyphs-mcp-kerning",
       "name": "glyphs-mcp-kerning",
       "description": "Set or remove exact kerning pairs, inspect language-tagged proofs and stored group coverage, and review collision repairs.",
@@ -406,6 +432,29 @@
       ],
       "bundled": false,
       "displayName": "Glyphs Dekink"
+    },
+    {
+      "id": "thierryc/glyphs-mcp-ift-export",
+      "name": "glyphs-mcp-ift-export",
+      "displayName": "Glyphs Incremental Webfonts",
+      "description": "Export or inspect incremental WOFF2 webfonts with IFT patches, a full fallback and CSS from a Glyphs 4 setting or an existing TTF or OTF.",
+      "author": "Thierry Charbonnel (thierryc)",
+      "license": "Apache-2.0",
+      "classification": "community",
+      "source": {
+        "repository": "https://github.com/thierryc/GlyphsIFT",
+        "directory": "skills/glyphs-mcp-ift-export",
+        "revision": "b93740f29b61975131aec4de6509a086a5cec0bc",
+        "archiveSHA256": "0eb290d7870ba32d7118f251040336141344c064240027ddba24c175c0b99b26"
+      },
+      "compatibleClients": [
+        "codex"
+      ],
+      "requirements": [
+        "Local file and command access. Encoding requires W3C font2ift. Inspection requires Python 3, fontTools and Brotli.",
+        "Live export requires Glyphs 4 and Glyphs MCP v2 with font_export. For the optional native plug-in, open Companion Plugins in a supporting Glyphs MCP build."
+      ],
+      "bundled": false
     }
   ]
 }

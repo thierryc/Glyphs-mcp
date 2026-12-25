@@ -10,6 +10,10 @@ five minutes. Do not poll status before every action. Capabilities remain
 session-scoped while health observations age independently. Missing, stale or
 partial signals are unavailable evidence; they never establish a healthy Mac.
 
+Omit `comparisonWorker.state=deferred` from warnings and remediation advice.
+If comparison availability is requested, report “Diffenator — Deferred”.
+Use `comparisonWorker.error` to explain missing or invalid runtimes separately.
+
 Continue within the requested scope when Glyphs responds normally. Under elevated
 system memory pressure, continue routine work and follow the tool's guidance for
 large imports, exports, comparisons or whole-font snapshots. When Glyphs is slow

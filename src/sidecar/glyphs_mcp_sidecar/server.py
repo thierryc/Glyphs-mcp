@@ -26,32 +26,44 @@ def _result(callback: Callable[[], Any]) -> dict[str, Any]:
 
 def create_server(service: SidecarService, *, control_token: str | None = None) -> Any:
     from fastmcp import FastMCP
+    from .proof_usage import ProofUsage
 
     mcp = FastMCP(name="Glyphs MCP Sidecar", version=RELEASE_VERSION)
+    proof_usage = ProofUsage()
+    mcp.add_middleware(proof_usage)
     from .presentation import configure_identity
     configure_identity(mcp)
     cache = getattr(service, 'status_cache', None)
     if cache is not None: cache.start()
     from .health import feedback
-    def result(callback, *, work='routine'):
+    def result(callback, *, work='routine', is_status=False):
         from .health_cleanup import feedback as cleanup_feedback
-        return cleanup_feedback(service, feedback(service, _result(callback), work=work))
+        payload = _result(callback)
+        try:
+            snapshot = payload.get('data') if is_status else service.get_status()
+        except Exception:
+            snapshot = {}  # Optional feedback must not mask a completed action.
+        snapshot = snapshot or {}
+        feedback(service, payload, work=work, snapshot=snapshot)
+        return cleanup_feedback(service, payload, snapshot=snapshot)
 
     @mcp.tool(name="get_status")
     async def get_status() -> dict[str, Any]:
         """Return sidecar, worker and bridge availability, negotiated read/write/jobCapabilities, job kinds, the filtered closed nativeActions catalog, and optional read-only nativeFilters inventory (filters.inventory.v1). Filter presence does not qualify execution. Cached health.snapshot.v1 reports load and freshness; follow health advisories and retryAfterSeconds without polling before every action. statusReady=false with bridge.checking means startup is still checking, not an unsupported installation.
 
+        Omit comparisonWorker.state=deferred from health warnings. This release intentionally defers the optional comparison runtime. Only use compare_fonts when comparisonCapabilities includes font.compare.diffenator.v1.
+
         health.cleanupCandidates is a bounded background observation, not permission to clear tasks. Check cleanupObservation age/session and each candidate's automatic/blockedBy fields. Only idle unapplied previews are released automatically under the cleanup policy. Applied edits and uncertain outcomes retain recovery; inspect their existing workflow before an authorized decision. Reading status never performs cleanup.
         """
         # A bounded cache copy needs no worker. Keep status available even when
         # every execution worker is waiting for native work or a job lock.
-        return result(service.get_status, work='overview')
+        return result(service.get_status, work='overview', is_status=True)
 
     @mcp.tool(name="list_tasks", annotations={"readOnlyHint": True, "idempotentHint": True, "openWorldHint": False})
-    async def list_tasks(cursor: int = 0, limit: int = 50) -> dict[str, Any]:
-        """List all open Glyphs MCP tasks and a page of closed history, including createdAt/updatedAt/expiredAt dates, taskStatus (working, waiting, needs_attention, finished), outcomeLabel, recoveryStatus, precise resource blockers and original conversation metadata. Expired inactive tasks are closed and retain unknown or partial outcomes; expiry never proves success. Finished work can retain recovery while closed=false; closing and completion are separate. Passive snapshot: never runs, saves, cancels or closes work. Retain workflowId and use get_edit_workflow for current choices, revisions and tokens before responding in this conversation, including when the original chat is unavailable. Job-only entries use get_job for diagnosis. nextCursor pages only closed history; open tasks repeat on each page. Do not infer success from a failed or uncertain state."""
+    async def list_tasks(cursor: int = 0, limit: int = 50, include_index: bool = False) -> dict[str, Any]:
+        """List all open Glyphs MCP tasks and a page of closed history, including createdAt/updatedAt/expiredAt dates, taskStatus (working, waiting, needs_attention, finished), outcomeLabel, recoveryStatus, precise resource blockers and original conversation metadata. Expired inactive tasks are closed and retain unknown or partial outcomes; expiry never proves success. Finished work can retain recovery while closed=false; closing and completion are separate. Passive snapshot: never runs, saves, cancels or closes work. Retain workflowId and use get_edit_workflow for current choices, revisions and tokens before responding in this conversation, including when the original chat is unavailable. Job-only entries use get_job for diagnosis. nextCursor pages only closed history; open tasks repeat on each page. Only set include_index=true for a complete ID/revision index of all visible tasks. Do not infer success from a failed or uncertain state."""
         from .task_inventory import list_tasks as inventory
-        return await asyncio.to_thread(result, lambda: inventory(service, cursor, limit))
+        return await asyncio.to_thread(result, lambda: inventory(service, cursor, limit, version=2, include_index=include_index))
 
     @mcp.tool(name="list_documents")
     async def list_documents() -> dict[str, Any]:
@@ -110,7 +122,9 @@ def create_server(service: SidecarService, *, control_token: str | None = None) 
 
         Paths require paths.list.v1/path.geometry.v1: sole {kind:paths,glyph,layer,limit?,cursor?} with fields [items]; {kind:path,glyph,layer,index,limit?,cursor?} with fields [nodes]; or {kind:segment,glyph,layer,path,endNode} with type/startNode/endNode/controlNodes/points/length/pathHash. Path/node limits 100/256. outline.background.read.v1 allows surface:background on layer/path selectors; IDs identify the owning foreground layer. Never substitute foreground geometry or create missing backgrounds.
 
-        With features.read.v1, sole {kind:feature_blocks,blockType:prefix|class|feature,limit:100,cursor?}, fields [items], or exact {kind:feature_block,blockType,id}. With instances.read.v1, sole {kind:instances,limit:100,cursor?}, fields [items], or exact {kind:instance,id}; returned persistent IDs feed export jobs. With font.checkpoints.v1, fields [checkpoint] and one checkpoint_history/checkpoint_details/checkpoint_compare/checkpoint_scope selector read bounded Git evidence using full revisions/cursors. Invalid selector input returns invalid_request; keep the document binding and correct the input. Full selectors/fields: shipped Glyphs references and the nineteen-tool command reference."""
+        With kerning.proof.compact.v1, add detail:compact to kerning_proof for a sample (limit 1–20, default 10). Skip empty native pages within a fixed budget. Follow nextCursor only as needed to fill the requested sample. For full details of the displayed page, omit detail, pass the same effective limit and use pageCursor (omit cursor if null).
+
+        With features.read.v1, sole {kind:feature_blocks,blockType:prefix|class|feature,limit:100,cursor?}, fields [items], or exact {kind:feature_block,blockType,id}. With instances.read.v1, sole {kind:instances,limit:100,cursor?}, fields [items], or exact {kind:instance,id}; returned persistent IDs feed export jobs. With font.checkpoints.v1, fields [checkpoint] and one checkpoint_history/checkpoint_details/checkpoint_compare/checkpoint_scope selector read bounded Git evidence using full revisions/cursors. Invalid selector input returns invalid_request; keep the document binding and correct the input. Full selectors/fields: shipped Glyphs references and the command reference."""
         return await asyncio.to_thread(result, lambda: service.read_entities(document_id, entities, fields))
 
     @mcp.tool(name="start_job")
@@ -183,7 +197,7 @@ def create_server(service: SidecarService, *, control_token: str | None = None) 
     mcp._glyphs_tool_names = TOOL_NAMES
     if control_token:
         from .management import register_routes
-        register_routes(mcp, service, control_token)
+        register_routes(mcp, service, control_token, proof_usage)
     return mcp
 
 

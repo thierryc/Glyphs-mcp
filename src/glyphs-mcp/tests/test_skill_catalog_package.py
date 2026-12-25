@@ -26,7 +26,7 @@ def copy_catalog_fixture(destination):
 
 
 def test_packaged_catalog_matches_core_skills_and_languages():
-    assert checker.check()['bundledSkills'] == 15
+    assert checker.check()['bundledSkills'] == 16
 
 
 def test_update_addition_must_name_a_shipped_skill_and_new_build(tmp_path):

@@ -32,9 +32,11 @@ def status(method):
     return decorated
 
 
-def feedback(service, payload):
+def feedback(service, payload, *, snapshot=None):
     try:
-        value = service.get_status().get('health') or {}
+        if snapshot is None:
+            snapshot = service.get_status()
+        value = snapshot.get('health') or {}
     except Exception:
         return payload  # Optional health feedback cannot turn a completed action into failure.
     if value.get('state') in {'caution', 'paused'}:

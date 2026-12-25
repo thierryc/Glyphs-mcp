@@ -73,3 +73,26 @@ def test_stable_build_revision_keeps_exact_asset_digest_checks(tmp_path):
     release['assets'][0]['digest'] = 'sha256:' + '0' * 64
     with pytest.raises(ValueError, match='identity mismatch'):
         discovery.verify(release, 'v2.0.2-build58', files)
+
+
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_public_download_checks_the_downloaded_bytes(tmp_path, monkeypatch, corrupt):
+    release, files = fixture(tmp_path)
+    asset = files[0]
+    url = discovery.asset_url(release["tag_name"], asset.name)
+
+    def download(command, *, check):
+        assert check
+        assert command[:2] == ["curl", "--disable"]
+        assert command[-1] == url
+        data = asset.read_bytes()
+        if corrupt:
+            data = b"x" + data[1:]
+        Path(command[command.index("--output") + 1]).write_bytes(data)
+
+    monkeypatch.setattr(discovery.subprocess, "run", download)
+    if corrupt:
+        with pytest.raises(ValueError, match="Public download identity mismatch"):
+            discovery.verify_public_downloads(release["tag_name"], files)
+    else:
+        assert discovery.verify_public_downloads(release["tag_name"], files) == [asset.name]

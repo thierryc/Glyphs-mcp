@@ -372,6 +372,55 @@ private struct DesktopGlyphsHealthDetails: View {
     }
 }
 
+private struct DesktopProofUsageView: View {
+    let runs: [DesktopProofUsage]
+    let stale: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Kerning Proof Usage").font(.headline).accessibilityAddTraits(.isHeader)
+            if stale {
+                Text("Showing the last observation.").foregroundStyle(.secondary)
+            }
+            if runs.isEmpty {
+                Text("Proof reads from your assistant appear here.").foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(runs) { run in
+                            HStack {
+                                Text(LocalizedStringKey(run.mode == "compact" ? "Compact proof" : "Full proof"))
+                                    .fontWeight(.medium)
+                                Spacer()
+                                Text(Date(timeIntervalSince1970: run.updatedAt), format: .dateTime.month(.abbreviated).day().hour().minute())
+                                    .foregroundStyle(.secondary)
+                            }
+                            HStack(spacing: 12) {
+                                Text("Calls \(run.calls.formatted())")
+                                Text("Bytes \(run.responseBytes.formatted())")
+                                Text("Est. tokens \(run.estimatedTokens.formatted())")
+                            }
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .accessibilityElement(children: .combine)
+                            if run.id != runs.last?.id { Divider() }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 260)
+            }
+            Text("Current server session. Token estimates use response text at four bytes per token. Model billing comes from your assistant’s provider.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .padding(16)
+        .frame(width: 405)
+        .accessibilityIdentifier("desktop.tasks.proofUsage")
+    }
+}
+
 struct DesktopTasksView: View {
     @EnvironmentObject private var desktop: DesktopModel
     @Environment(\.controlActiveState) private var controlActiveState
@@ -384,6 +433,7 @@ struct DesktopTasksView: View {
     @State private var linkFailed = false
     @State private var confirmingClearHistory = false
     @State private var recoveryTask: DesktopTask?
+    @State private var usagePresented = false
     private let copyPrompt: (String) -> Bool
     init(selection: String? = nil, promptIntent: DesktopTaskPromptIntent = .review,
          copyPrompt: @escaping (String) -> Bool = { request in
@@ -514,6 +564,17 @@ struct DesktopTasksView: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 4)
+            if let usage = desktop.proofUsage {
+                Button {
+                    usagePresented.toggle()
+                } label: {
+                    Label("Usage", systemImage: "chart.bar.xaxis")
+                }
+                .buttonStyle(DesktopSecondaryButtonStyle())
+                .popover(isPresented: $usagePresented, arrowEdge: .bottom) {
+                    DesktopProofUsageView(runs: usage, stale: desktop.tasksStale)
+                }
+            }
             Button {
                 Task { await desktop.refreshTasks() }
             } label: {

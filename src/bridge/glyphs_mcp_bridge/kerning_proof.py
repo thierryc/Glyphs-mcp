@@ -143,9 +143,17 @@ def read(adapter,font,document,entities,fields):
                 if len(result['skippedExamples'])<10: result['skippedExamples'].append(dict(characters=pair,reason=reason))
                 continue
             glyphs=[font.glyphs[m['name']] for m in mapped]
-            if any(g is None or str(g.id)!=m['id'] for g,m in zip(glyphs,mapped)):
-                raise error('Proof glyph binding changed; restart','stale_kerning_cursor')
-            result['items'].append(dict(characters=pair,left=mapped[0]['name'],right=mapped[1]['name'],languages=tags,
+            for glyph, record, character in zip(glyphs, mapped, pair):
+                code = value(glyph, 'unicode') if glyph is not None else None
+                try:
+                    matches = bool(code) and int(str(code), 16) == ord(character)
+                except ValueError:
+                    matches = False
+                if not matches or str(glyph.id) != record['id']:
+                    # An edit can precede the native generation notification.
+                    adapter._kerning_proof_map = None
+                    raise error('Proof glyph binding changed; restart','stale_kerning_cursor')
+            result['items'].append(dict(characters=pair,left=mapped[0]['name'],right=mapped[1]['name'],languages=list(tags),
                                         proof=pair,coverage=coverage(font,master,direction,*glyphs)))
         result.update(returned=len(result['items']),totalCandidates=len(rows),complete=offset==len(rows),
                       nextCursor=None if offset==len(rows) else cursor(dict(map=cache['id'],scope=scope,phase='pairs',offset=offset)))

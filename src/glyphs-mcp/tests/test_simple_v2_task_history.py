@@ -442,3 +442,73 @@ def test_native_history_probe_allows_concurrent_inventory_reads(typed_env):
         finally:
             resume.set()
         assert maintenance.result(2) == 1
+
+
+def test_restore_during_native_probe_keeps_newer_ledger(typed_env):
+    service, bridge, *_ = typed_env
+    identity, _ = closed(typed_env)
+    task_history.change(service, 'clear', [record(service, identity)], now=START)
+    checking, resume = Event(), Event()
+
+    def probe(_):
+        checking.set()
+        assert resume.wait(3)
+        raise BridgeClientError('job_not_found', 'Operation missing')
+
+    bridge.operation = probe
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        maintenance = pool.submit(task_history.cleanup, service, now=START + 31*DAY)
+        try:
+            assert checking.wait(2)
+            restore = pool.submit(task_history.change, service, 'restore', [dict(id=identity)], now=START + 31*DAY)
+            assert restore.result(1)['version'] == 1
+        finally:
+            resume.set()
+        assert maintenance.result(2) == 0
+    assert identity not in ledger(service)
+    assert list_tasks(service)['tasks'][0]['id'] == identity
+
+
+@pytest.mark.parametrize('reason', ['offline', 'budget'])
+def test_history_stops_probing_after_failure_or_time_budget(typed_env, monkeypatch, reason):
+    from types import SimpleNamespace
+    service, bridge, *_ = typed_env
+    jobs = [closed(typed_env, workflow=False)[1] for _ in range(4)]
+    calls = []
+    monkeypatch.setattr(task_history, 'time', SimpleNamespace(monotonic=lambda: len(calls) * 2 if reason == 'budget' else 0))
+
+    def probe(identity):
+        calls.append(identity)
+        if reason == 'offline':
+            raise BridgeClientError('bridge_unavailable', 'Disconnected')
+        raise BridgeClientError('job_not_found', 'Missing')
+
+    bridge.operation = probe
+    now = max(job['updatedAt'] for job in jobs) + 31*DAY
+    assert task_history.cleanup(service, now=now) == int(reason == 'budget')
+    assert len(calls) == 1
+    assert service._history_backlog == (reason == 'budget')
+
+
+def test_probe_timeout_scoped_to_background_reads(monkeypatch):
+    from glyphs_mcp_sidecar import bridge_client
+    from types import SimpleNamespace
+    from io import BytesIO
+    timeouts = []
+
+    def respond(request, timeout):
+        timeouts.append(timeout)
+        return BytesIO(b'{"ok":true,"data":{}}')
+
+    monkeypatch.setattr(bridge_client, 'urlopen', respond)
+    monkeypatch.setattr(bridge_client, 'time', SimpleNamespace(monotonic=lambda: 100))
+    client = bridge_client.BridgeClient('http://127.0.0.1', 'test', timeout=15)
+    with bridge_client.probe_deadline(100.5), ThreadPoolExecutor(max_workers=1) as pool:
+        client.status()
+        client.operation('example')
+        client.save_operation('example')
+        pool.submit(client.status).result(1)
+    with bridge_client.probe_deadline(99), pytest.raises(BridgeClientError):
+        client.status()
+    client.status()
+    assert timeouts == [.5, .5, .5, 15, 15]

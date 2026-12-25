@@ -3,6 +3,19 @@
 Require `kerning.proof.v1` and use the existing read tool. No Save, job or script
 is needed; dirty and never-saved fonts are supported.
 
+With `kerning.proof.compact.v1`, prefer a compact proof when asked for a sample.
+Use the selector below with `"detail":"compact"` and `"limit":10` (default 10,
+range 1–20). Each call can advance up to four native reads. Show the returned
+pairs, effective status, and missing or ambiguous counts. If fewer pairs were
+returned than requested, follow `nextCursor` with the same selector as needed.
+Stop when the requested sample is satisfied. `complete` describes dataset
+exhaustion in that scope and can stay false after the sample is ready.
+
+For detailed evidence of the displayed page, repeat the same selector and
+explicit limit without `detail`, using `pageCursor` as `cursor` (omit it when
+null). Full reads include exact stored values, group keys and provenance. Live
+changes can invalidate this cursor. Use full reads for an exhaustive walk.
+
 ```json
 {"document_id":"doc_…","entities":[{"kind":"kerning_proof","master":"exact-master-id","direction":"LTR","languages":["en","fr"],"limit":100}],"fields":["pairs"]}
 ```

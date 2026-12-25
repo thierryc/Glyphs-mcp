@@ -83,9 +83,13 @@ class StatusCache:
                 if self.stopped.is_set(): break
                 try:
                     value = self.refresh()
-                    delay = (5 if value.get('activity', {}).get('activeCount') else 30) if value.get('bridge', {}).get('reachable') else min(60, delay * 2)
                 except Exception:
-                    delay = min(60, delay * 2)
+                    value = {}
+                if value.get('bridge', {}).get('reachable'):
+                    delay = 5 if value.get('activity', {}).get('activeCount') else 30
+                else:
+                    # Startup probes immediately. Seed the first retry above zero.
+                    delay = min(60, max(2, delay * 2))
                 # Coalesce mutation notifications without a refresh feedback loop.
                 self.stopped.wait(1)
         with self.lock:
@@ -99,9 +103,12 @@ class StatusCache:
         if self.thread: self.thread.join(timeout=2)
 
 
-def feedback(service, payload, *, work='overview'):
-    status = getattr(service, 'get_status', None)
-    value = (payload.get('error') or {}).get('details', {}).get('health') or (status().get('health') if status else None)
+def feedback(service, payload, *, work='overview', snapshot=None):
+    value = (payload.get('error') or {}).get('details', {}).get('health')
+    if not value:
+        if snapshot is None:
+            snapshot = getattr(service, 'get_status', dict)()
+        value = snapshot.get('health')
     data = payload.get('data')
     if work == 'document' and isinstance(data, dict) and data.get('alreadyOpen') is True:
         work = 'routine'

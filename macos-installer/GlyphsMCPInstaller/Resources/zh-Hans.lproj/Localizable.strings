@@ -333,7 +333,7 @@
 "Glyphs worker starting" = "Glyphs 工作进程正在启动";
 "Glyphs worker unavailable" = "Glyphs 工作进程不可用";
 "Inspect curve geometry and handles directly on the canvas." = "直接在画布上检查曲线几何形状和控制柄。";
-"Install Python from Window → Plugin Manager → Modules in Glyphs. Relaunch Glyphs, select the Python marked ‘(Glyphs)’ in Settings → Addons, then relaunch again." = "在 Glyphs 的「窗口 → 插件管理器 → 模块」中安装 Python。重新启动 Glyphs，在「设置 → 扩展」中选择标有「(Glyphs)」的 Python，然后再次重新启动。";
+"In Glyphs, open Window → Plugin Manager → Modules and install Python. When it finishes, return here and click Check again." = "在 Glyphs 中打开“窗口 → 插件管理器 → 模块”，然后安装 Python。安装完成后，返回此处并点击“重新检查”。";
 "Last observed activity" = "最后观察到的活动";
 "MCP Server" = "MCP 服务器";
 "MCP port" = "MCP 端口";
@@ -706,7 +706,9 @@
 
 /* Python preflight and explicit installation override */
 "Glyphs Python" = "Glyphs Python";
+"Install Glyphs Python to continue" = "请安装 Glyphs Python 以继续";
 "Python check needs attention" = "Python 检查需要处理";
+"Review the check details, then click Check again." = "查看检查详情，然后点击“重新检查”。";
 "Python check skipped" = "已跳过 Python 检查";
 "Installation is enabled for this session. Python features may need setup afterward." = "本次会话已允许安装。之后可能仍需配置 Python 功能。";
 "The check could not confirm Python. If the Glyphs Python module is installed and working, you can allow installation anyway." = "检查未能确认 Python。如果 Glyphs Python 模块已安装且可用，您仍可允许安装。";
@@ -1686,3 +1688,27 @@
 "Save your open fonts before installing." = "请在安装前保存打开的字体。";
 "Choose what else to install." = "选择要额外安装的项目。";
 "Catalog skill for %@" = "适用于 %@ 的目录技能";
+
+"Kerning Proof Usage" = "字偶间距样张用量";
+"Proof reads from your assistant appear here." = "此处显示助手读取样张的记录。";
+"Current server session. Token estimates use response text at four bytes per token. Model billing comes from your assistant’s provider." = "仅限当前服务器会话。按每个词元四字节的响应文本估算。模型费用由助手的提供商计收。";
+"Calls %@" = "调用次数 %@";
+"Bytes %@" = "字节数 %@";
+"Est. tokens %@" = "估算词元数 %@";
+"Usage" = "用量";
+"Compact proof" = "精简样张";
+"Full proof" = "完整样张";
+"Incremental Webfonts" = "增量网页字体";
+"Export an incremental WOFF2, font patches and a complete fallback from Glyphs 4." = "从 Glyphs 4 导出增量 WOFF2、字体补丁和完整的回退字体。";
+"Native for Apple silicon and Intel. Includes the W3C encoder. Some language data downloads on request." = "原生支持 Apple 芯片和 Intel，包含 W3C 编码器。部分语言数据按需下载。";
+"Setup and source on GitHub" = "在 GitHub 查看配置说明和源代码";
+"Show in Finder" = "在访达中显示";
+"Install with Glyphs…" = "使用 Glyphs 安装…";
+"Verifying download…" = "正在验证下载…";
+"Existing copy found" = "找到现有副本";
+"Confirm in Glyphs, then reopen Glyphs" = "在 Glyphs 中确认，然后重新打开 Glyphs";
+"Glyphs 4 required" = "需要 Glyphs 4";
+"Native preview · 1.0 beta 1" = "原生预览版 · 1.0 beta 1";
+"Setup changed during the download. Check the selected Glyphs app and existing plug-ins." = "下载期间配置已更改。请检查所选的 Glyphs 应用和现有插件。";
+"The GlyphsIFT download failed verification. No plug-in was opened." = "GlyphsIFT 下载验证失败。未打开任何插件。";
+"The Incremental Webfonts bundle could not be verified." = "无法验证增量网页字体插件包。";

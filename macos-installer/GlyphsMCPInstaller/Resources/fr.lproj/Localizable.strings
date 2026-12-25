@@ -333,7 +333,7 @@
 "Glyphs worker starting" = "Démarrage du processus Glyphs";
 "Glyphs worker unavailable" = "Processus Glyphs indisponible";
 "Inspect curve geometry and handles directly on the canvas." = "Inspectez la géométrie des courbes et leurs poignées directement sur le dessin.";
-"Install Python from Window → Plugin Manager → Modules in Glyphs. Relaunch Glyphs, select the Python marked ‘(Glyphs)’ in Settings → Addons, then relaunch again." = "Installez Python depuis Fenêtre → Gestionnaire de plug-ins → Modules dans Glyphs. Relancez Glyphs, sélectionnez le Python marqué « (Glyphs) » dans Réglages → Extensions, puis relancez à nouveau.";
+"In Glyphs, open Window → Plugin Manager → Modules and install Python. When it finishes, return here and click Check again." = "Dans Glyphs, ouvrez Fenêtre → Gestionnaire d’extensions → Modules et installez Python. Une fois l’installation terminée, revenez ici et cliquez sur Vérifier à nouveau.";
 "Last observed activity" = "Dernière activité observée";
 "MCP Server" = "Serveur MCP";
 "MCP port" = "Port MCP";
@@ -706,7 +706,9 @@
 
 /* Python preflight and explicit installation override */
 "Glyphs Python" = "Python de Glyphs";
+"Install Glyphs Python to continue" = "Installez le module Python de Glyphs pour continuer";
 "Python check needs attention" = "La vérification de Python nécessite votre attention";
+"Review the check details, then click Check again." = "Consultez les détails de la vérification, puis cliquez sur Vérifier à nouveau.";
 "Python check skipped" = "Vérification de Python ignorée";
 "Installation is enabled for this session. Python features may need setup afterward." = "L’installation est autorisée pour cette session. Les fonctionnalités Python peuvent nécessiter une configuration ensuite.";
 "The check could not confirm Python. If the Glyphs Python module is installed and working, you can allow installation anyway." = "La vérification n’a pas pu confirmer Python. Si le module Python de Glyphs est installé et fonctionne, vous pouvez tout de même autoriser l’installation.";
@@ -1685,3 +1687,27 @@
 "Save your open fonts before installing." = "Enregistrez les polices ouvertes avant l’installation.";
 "Choose what else to install." = "Choisissez les éléments supplémentaires à installer.";
 "Catalog skill for %@" = "Compétence du catalogue pour %@";
+
+"Kerning Proof Usage" = "Utilisation des épreuves de crénage";
+"Proof reads from your assistant appear here." = "Les lectures d’épreuves par votre assistant apparaissent ici.";
+"Current server session. Token estimates use response text at four bytes per token. Model billing comes from your assistant’s provider." = "Session actuelle du serveur. L’estimation compte quatre octets de texte de réponse par jeton. La facturation dépend du fournisseur de votre assistant.";
+"Calls %@" = "Appels %@";
+"Bytes %@" = "Octets %@";
+"Est. tokens %@" = "Jetons estimés %@";
+"Usage" = "Utilisation";
+"Compact proof" = "Épreuve compacte";
+"Full proof" = "Épreuve complète";
+"Incremental Webfonts" = "Polices web incrémentales";
+"Export an incremental WOFF2, font patches and a complete fallback from Glyphs 4." = "Exportez un WOFF2 incrémental, des correctifs et une police de repli complète depuis Glyphs 4.";
+"Native for Apple silicon and Intel. Includes the W3C encoder. Some language data downloads on request." = "Natif sur Apple silicon et Intel. Inclut l’encodeur du W3C. Certaines données de langue sont téléchargées à la demande.";
+"Setup and source on GitHub" = "Configuration et code source sur GitHub";
+"Show in Finder" = "Afficher dans le Finder";
+"Install with Glyphs…" = "Installer avec Glyphs…";
+"Verifying download…" = "Vérification du téléchargement…";
+"Existing copy found" = "Copie existante trouvée";
+"Confirm in Glyphs, then reopen Glyphs" = "Confirmez dans Glyphs, puis relancez l’application";
+"Glyphs 4 required" = "Glyphs 4 est requis";
+"Native preview · 1.0 beta 1" = "Aperçu natif · 1.0 bêta 1";
+"Setup changed during the download. Check the selected Glyphs app and existing plug-ins." = "La configuration a changé pendant le téléchargement. Vérifiez l’application Glyphs sélectionnée et les modules déjà installés.";
+"The GlyphsIFT download failed verification. No plug-in was opened." = "La vérification du téléchargement de GlyphsIFT a échoué. Aucun module n’a été ouvert.";
+"The Incremental Webfonts bundle could not be verified." = "Impossible de vérifier le paquet Polices web incrémentales.";

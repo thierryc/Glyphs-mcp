@@ -5,10 +5,10 @@ This workflow needs the sidecar and optional managed Diffenator runtime; it
 does not require Glyphs to be running, a document ID, a saved live font, or Save.
 
 Verify the specific connection with `get_status`, requiring
-`font.compare.diffenator.v1` in `comparisonCapabilities`. Read
-`comparisonWorker.error` for installation failures. Install the optional runtime
-through Setup when its signed distribution is available; preserve an unavailable
-capability as an installation gap.
+`font.compare.diffenator.v1` in `comparisonCapabilities`. If absent, stop before
+starting a job. For `comparisonWorker.state=deferred`, explain that distribution
+is deferred and omit installation advice. For `missing` or `invalid`, use
+`comparisonWorker.error` to distinguish absence from a failed runtime check.
 
 Call `compare_fonts(baseline_files, candidate_files, options)` with 1–32 absolute
 existing TTF files on each side, each at most 32 MiB. Choose the baseline explicitly

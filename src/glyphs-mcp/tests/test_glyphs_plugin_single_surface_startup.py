@@ -152,6 +152,7 @@ def _load_plugin_module(mcp):
             UpdatePreferences=object,
             cached_update_result=lambda *_args, **_kwargs: None,
             fetch_update=lambda *_args, **_kwargs: None,
+            requires_desktop_installer=lambda _version: False,
         ),
         "update_helper": types.SimpleNamespace(
             OPT_IN_DEFAULTS_KEY="test.update.enabled",
@@ -285,6 +286,7 @@ class ServerStartupTests(unittest.TestCase):
         self.assertFalse(reset)
 
     def test_real_fastmcp_initialize_survives_three_fresh_event_loop_threads(self):
+        module = _load_plugin_module(_FakeMCP([]))
         # Several compatibility tests install a lightweight FastMCP stand-in.
         # Temporarily import the pinned package from a clean module-cache view.
         saved_modules = {
@@ -295,7 +297,6 @@ class ServerStartupTests(unittest.TestCase):
         for name in saved_modules:
             sys.modules.pop(name, None)
 
-        module = _load_plugin_module(_FakeMCP([]))
         try:
             import fastmcp
             import httpx

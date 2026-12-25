@@ -12,11 +12,12 @@ import re
 import time
 from threading import Event, RLock, Thread
 
-from .bridge_client import BridgeClientError
+from .bridge_client import BridgeClientError, probe_deadline
 from .lifecycle import BUSY
 from .saved_script import unresolved
 
 RETENTION_SECONDS = 30 * 24 * 60 * 60
+PROBE_BUDGET_SECONDS = 1.0
 _LOCK = RLock()
 _ID = re.compile(r'^(?:edit|job)_[0-9a-f]{32}$')
 _REVISION = re.compile(r'^[0-9a-f]{64}$')
@@ -119,10 +120,7 @@ def _safe(service, task, jobs):
     for request in (workflow.get('saveRequest'), (job or {}).get('saveRequest')):
         if request:
             from .task_expiration import _native_released
-            try:
-                if not request.get('saveId') or not _native_released(service, request['saveId'], save=True):
-                    return False
-            except Exception:
+            if not request.get('saveId') or not _native_released(service, request['saveId'], save=True):
                 return False
     if task.get('jobId') and job is None:
         return False
@@ -137,9 +135,9 @@ def _safe(service, task, jobs):
     try:
         operation = service.bridge.operation(job['id'])
     except BridgeClientError as exc:
-        return exc.code == 'job_not_found'
-    except Exception:
-        return False
+        if exc.code == 'job_not_found':
+            return True
+        raise
     # A failed/cancelled native result may still own partial-change recovery.
     from glyphs_mcp_protocol.task_conflicts import stopped_script_released
     return (isinstance(operation, dict) and not operation.get('hasPendingWrites')
@@ -194,86 +192,118 @@ def _closure_bound(service, task, job, now):
     return None
 
 
+def _candidates(service, data, tasks, jobs, now):
+    entries = data['entries']
+    observed = data.setdefault('observed', {})
+    changed = False
+    candidates = []
+    for identity, task in tasks.items():
+        entry = entries.get(identity)
+        revision = task['historyRevision']
+        observation = observed.get(identity)
+        if entry is not None and not _matches(entry, task):
+            del entries[identity]
+            # Any later closure starts a fresh period. Keep this marker
+            # even while the task is open and across process restarts.
+            observed[identity] = dict(revision=None, since=now)
+            changed = True
+            entry = None
+            observation = observed[identity]
+        if not task['closed'] or task['blockedBy'] or task['blocking']:
+            continue
+        if entry is not None:
+            if entry.get('phase') != 'cleared':
+                continue
+            since = entry.get('clearedAt')
+            if type(since) not in (float, int) or not math.isfinite(since) or since <= 0:
+                continue
+        elif observation is not None:
+            if not isinstance(observation, dict):
+                continue
+            since = observation.get('since') if observation.get('revision') == revision else None
+            if since is not None and (type(since) not in (int, float) or not math.isfinite(since) or since <= 0):
+                continue
+        else:
+            since = _closure_bound(service, task, jobs.get(task.get('jobId')), now)
+        if ((entry is None and observation is None) or since is None
+                or now - since >= RETENTION_SECONDS):
+            candidates.append((task, since))
+    return candidates, changed
+
+
+def _probe(service, candidates, jobs, limit, deadline):
+    """Stop issuing checks on the first bridge failure or when the time budget runs out."""
+    from .task_expiration import fair_batch
+    checked = []
+    try:
+        native = service.bridge.status()
+        if type(native.get('activeOperations')) is not int or native['activeOperations'] != 0:
+            return []
+        batch = fair_batch(service, '_history_cursor', candidates, lambda row: row[0]['id'], limit)
+        attempted = 0
+        while time.monotonic() < deadline:
+            item = next(batch, None)
+            if item is None:
+                break
+            attempted += 1
+            if _safe(service, item[0], jobs):
+                checked.append(item)
+        service._history_backlog = attempted < len(candidates) and (bool(checked) or attempted < limit)
+    except Exception:
+        # A failed lookup cannot establish release. Don't retry once per remaining job.
+        service._history_backlog = time.monotonic() >= deadline
+        logging.getLogger(__name__).debug('History probes postponed', exc_info=True)
+    return checked
+
+
 def cleanup(service, *, now=None, limit=100):
     """Age closed summaries from durable closure evidence or verified observation."""
     now = time.time() if now is None else now
     if type(now) not in (int, float) or not math.isfinite(now) or now <= 0:
         return 0
-    from .task_inventory import _tasks
-    from .task_expiration import fair_batch
+    from .task_inventory import _tasks, _inputs
     workflows = service.edit_workflows
-    with workflows.lock, service._script_dispatch_lock:
-        service._history_backlog = False
-        with workflows.store.lock, service._lock, service.jobs._lock:
-            if service.lifecycle.pending or service._cancellations or service.jobs.count(BUSY):
+    service._history_backlog = False
+    with service.lifecycle.mutation():
+        with workflows.lock, service._script_dispatch_lock, workflows.store.lock, service._lock, service.jobs._lock:
+            if service.lifecycle.pending != 1 or service._cancellations or service.jobs.count(BUSY):
                 return 0
             tasks = {task['id']: task for task in _tasks(service)}
             jobs = service.jobs.inventory_records()
+            with _ledger(service) as (data, path):
+                inputs = _inputs(service)
+        # Work on the private ledger copy. Neither the file lock nor dispatch
+        # locks may be held while waiting for the Glyphs main thread.
+        candidates, changed = _candidates(service, data, tasks, jobs, now)
+        checked = []
+        if candidates:
+            deadline = time.monotonic() + PROBE_BUDGET_SECONDS
+            with probe_deadline(deadline):
+                checked = _probe(service, candidates, jobs, limit, deadline)
+        if not changed and not checked:
+            return 0
         expired = 0
-        with service.lifecycle.mutation(), _ledger(service) as (data, path):
-            entries = data['entries']
-            observed = data.setdefault('observed', {})
-            changed = False
-            candidates = []
-            for identity, task in tasks.items():
-                entry = entries.get(identity)
-                revision = task['historyRevision']
-                observation = observed.get(identity)
-                if entry is not None and not _matches(entry, task):
-                    del entries[identity]
-                    # Any later closure starts a fresh period. Keep this marker
-                    # even while the task is open and across process restarts.
-                    observed[identity] = dict(revision=None, since=now)
+        with workflows.lock, service._script_dispatch_lock, workflows.store.lock, service._lock, service.jobs._lock:
+            with _ledger(service) as (_, path):
+                # A concurrent restore, new dependency, job update or session
+                # switch invalidates the plan. Preserve the newer ledger in full.
+                if (inputs != _inputs(service) or service.lifecycle.pending != 1
+                        or service._cancellations or service.jobs.count(BUSY)):
+                    service._history_backlog = True
+                    return 0
+                for task, since in checked:
+                    identity, revision = task['id'], task['historyRevision']
+                    if not _fresh(service, task, jobs, revision):
+                        continue
+                    if since is None or now - since < RETENTION_SECONDS:
+                        data['observed'][identity] = dict(revision=revision, since=now if since is None else since)
+                    else:
+                        data['entries'][identity] = dict(phase='expired', revision=revision, expiredAt=now)
+                        data['observed'].pop(identity, None)
+                        expired += 1
                     changed = True
-                    entry = None
-                    observation = observed[identity]
-                if not task['closed'] or task['blockedBy'] or task['blocking']:
-                    continue
-                if entry is not None:
-                    if entry.get('phase') != 'cleared':
-                        continue
-                    since = entry.get('clearedAt')
-                    if type(since) not in (float, int) or not math.isfinite(since) or since <= 0:
-                        continue
-                elif observation is not None:
-                    if not isinstance(observation, dict):
-                        continue
-                    since = observation.get('since') if observation.get('revision') == revision else None
-                    if since is not None and (type(since) not in (int, float) or not math.isfinite(since) or since <= 0):
-                        continue
-                else:
-                    since = _closure_bound(service, task, jobs.get(task.get('jobId')), now)
-                if ((entry is None and observation is None) or since is None
-                        or now - since >= RETENTION_SECONDS):
-                    candidates.append((task, since))
-            if candidates:
-                try:
-                    native = service.bridge.status()
-                    idle = type(native.get('activeOperations')) is int and native['activeOperations'] == 0
-                except Exception:
-                    idle = False
-                if idle:
-                    checked = 0
-                    for task, since in fair_batch(service, '_history_cursor', candidates, lambda row: row[0]['id'], limit):
-                        identity, revision = task['id'], task['historyRevision']
-                        if not _safe(service, task, jobs):
-                            continue
-                        with workflows.store.lock, service._lock, service.jobs._lock:
-                            if not _fresh(service, task, jobs, revision):
-                                continue
-                        if since is None or now - since < RETENTION_SECONDS:
-                            observed[identity] = dict(revision=revision, since=now if since is None else since)
-                        else:
-                            entries[identity] = dict(phase='expired', revision=revision, expiredAt=now)
-                            observed.pop(identity, None)
-                            expired += 1
-                        changed = True
-                        checked += 1
-                    # Drain overdue work in bounded passes after a long shutdown.
-                    # A protected batch yields until the next regular sweep.
-                    service._history_backlog = len(candidates) > limit and checked > 0
-            if changed:
-                _write(path, data)
+                if changed:
+                    _write(path, data)
         return expired
 
 

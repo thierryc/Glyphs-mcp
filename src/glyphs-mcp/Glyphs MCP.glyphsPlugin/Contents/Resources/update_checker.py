@@ -77,6 +77,12 @@ def release_url_for_version(version: str) -> str:
     return "{}/v{}".format(GITHUB_RELEASE_PAGE_ROOT, normalized)
 
 
+def requires_desktop_installer(version: Optional[str]) -> bool:
+    """V2 and later install the runtime and bridge together via the desktop app."""
+    match = _VERSION_RE.fullmatch(version or "")
+    return match is not None and int(match.group(1)) >= 2
+
+
 def parse_release_metadata(
     payload: Any,
     current_version: str,

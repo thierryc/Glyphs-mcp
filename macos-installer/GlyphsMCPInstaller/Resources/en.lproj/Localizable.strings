@@ -265,7 +265,7 @@
 "If your agent can’t connect, restart Glyphs and start the MCP server first, then try again." = "If your agent can’t connect, restart Glyphs and start the MCP server first, then try again.";
 "Inspect curve geometry and handles directly on the canvas." = "Inspect curve geometry and handles directly on the canvas.";
 "Install Python dependencies via pip (network required)" = "Install Python dependencies via pip (network required)";
-"Install Python from Window → Plugin Manager → Modules in Glyphs. Relaunch Glyphs, select the Python marked ‘(Glyphs)’ in Settings → Addons, then relaunch again." = "Install Python from Window → Plugin Manager → Modules in Glyphs. Relaunch Glyphs, select the Python marked ‘(Glyphs)’ in Settings → Addons, then relaunch again.";
+"In Glyphs, open Window → Plugin Manager → Modules and install Python. When it finishes, return here and click Check again." = "In Glyphs, open Window → Plugin Manager → Modules and install Python. When it finishes, return here and click Check again.";
 "Install dependencies" = "Install dependencies";
 "Install plugin bundle" = "Install plugin bundle";
 "Install plug‑in into Glyphs Plugins folder" = "Install plug‑in into Glyphs Plugins folder";
@@ -695,7 +695,9 @@
 
 /* Python preflight and explicit installation override */
 "Glyphs Python" = "Glyphs Python";
+"Install Glyphs Python to continue" = "Install Glyphs Python to continue";
 "Python check needs attention" = "Python check needs attention";
+"Review the check details, then click Check again." = "Review the check details, then click Check again.";
 "Python check skipped" = "Python check skipped";
 "Installation is enabled for this session. Python features may need setup afterward." = "Installation is enabled for this session. Python features may need setup afterward.";
 "The check could not confirm Python. If the Glyphs Python module is installed and working, you can allow installation anyway." = "The check could not confirm Python. If the Glyphs Python module is installed and working, you can allow installation anyway.";
@@ -1677,3 +1679,27 @@
 "Save your open fonts before installing." = "Save your open fonts before installing.";
 "Choose what else to install." = "Choose what else to install.";
 "Catalog skill for %@" = "Catalog skill for %@";
+
+"Kerning Proof Usage" = "Kerning Proof Usage";
+"Proof reads from your assistant appear here." = "Proof reads from your assistant appear here.";
+"Current server session. Token estimates use response text at four bytes per token. Model billing comes from your assistant’s provider." = "Current server session. Token estimates use response text at four bytes per token. Model billing comes from your assistant’s provider.";
+"Calls %@" = "Calls %@";
+"Bytes %@" = "Bytes %@";
+"Est. tokens %@" = "Est. tokens %@";
+"Usage" = "Usage";
+"Compact proof" = "Compact proof";
+"Full proof" = "Full proof";
+"Incremental Webfonts" = "Incremental Webfonts";
+"Export an incremental WOFF2, font patches and a complete fallback from Glyphs 4." = "Export an incremental WOFF2, font patches and a complete fallback from Glyphs 4.";
+"Native for Apple silicon and Intel. Includes the W3C encoder. Some language data downloads on request." = "Native for Apple silicon and Intel. Includes the W3C encoder. Some language data downloads on request.";
+"Setup and source on GitHub" = "Setup and source on GitHub";
+"Show in Finder" = "Show in Finder";
+"Install with Glyphs…" = "Install with Glyphs…";
+"Verifying download…" = "Verifying download…";
+"Existing copy found" = "Existing copy found";
+"Confirm in Glyphs, then reopen Glyphs" = "Confirm in Glyphs, then reopen Glyphs";
+"Glyphs 4 required" = "Glyphs 4 required";
+"Native preview · 1.0 beta 1" = "Native preview · 1.0 beta 1";
+"Setup changed during the download. Check the selected Glyphs app and existing plug-ins." = "Setup changed during the download. Check the selected Glyphs app and existing plug-ins.";
+"The GlyphsIFT download failed verification. No plug-in was opened." = "The GlyphsIFT download failed verification. No plug-in was opened.";
+"The Incremental Webfonts bundle could not be verified." = "The Incremental Webfonts bundle could not be verified.";

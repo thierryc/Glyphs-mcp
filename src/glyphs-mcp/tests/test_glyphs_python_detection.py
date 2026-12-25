@@ -124,8 +124,24 @@ def test_selection_diagnostics_distinguish_installed_module_from_missing_prefere
     preference = next(row for row in events if row['event'] == 'python.preference')
     assert preference['domain'] == 'com.GeorgSeifert.Glyphs4' and preference['state'] == 'absent'
     candidates = next(row for row in events if row['event'] == 'python.default-candidates')['candidates']
-    assert candidates[0]['exists'] and candidates[0]['resolvedPath'] == str(python)
+    assert candidates[0]['modulePresent'] and candidates[0]['isFile'] and candidates[0]['resolvedPath'] == str(python)
     assert events[-1]['source'] == 'default-module'
+
+
+@pytest.mark.parametrize('module_present', [False, True])
+def test_diagnostics_distinguish_missing_module_from_incomplete_module(tmp_path, monkeypatch, module_present):
+    app, home, python = fixture(tmp_path)
+    if module_present:
+        python.unlink()
+    else:
+        shutil.rmtree(python.parents[3])
+    events = []
+    monkeypatch.setattr(runtime.subprocess, 'run', lambda *a, **k:
+        SimpleNamespace(returncode=1, stdout='', stderr='The domain/default pair does not exist'))
+    runtime.python_arguments(app, home=home, diagnostic=events.append)
+    candidate = next(row for row in events if row['event'] == 'python.default-candidates')['candidates'][0]
+    assert candidate['modulePresent'] is module_present
+    assert candidate['isFile'] is False
 
 
 @pytest.mark.parametrize('failure', ['unconfigured', 'timeout'])

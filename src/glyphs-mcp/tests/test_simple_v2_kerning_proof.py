@@ -118,3 +118,144 @@ def test_dataset_has_pinned_provenance_and_reproducible_contents():
     assert all(len(pair)==2 and set(tags)<= {'en','fr'} and tags for pair,tags in all_pairs)
     import hashlib
     assert hashlib.sha256((root/'pairs.json').read_bytes()).hexdigest()==meta['normalizedSha256']
+
+
+def test_compact_proof_bounds_native_reads_and_supports_full_page_replay(monkeypatch, tmp_path):
+    from glyphs_mcp_sidecar.jobs import JobStore
+    from glyphs_mcp_sidecar.service import ServiceError, SidecarService
+
+    f, adapter, document, selector = fixture(monkeypatch)
+    f.store['M1', 0, 'A', 'V'] = 0
+    for i in range(1100):
+        f.glyphs[f'extra{i}'] = NS(name=f'extra{i}', id=f'id{i}', unicode=None)
+    service = SidecarService(adapter, jobs=JobStore(tmp_path), initialize_status=False)
+    try:
+        def read(request):
+            return service.read_entities(document, [request], ['pairs'])[0]['values']
+
+        compact = {**selector, 'detail': 'compact'}
+        first = read(compact)
+        assert first['items'] == [] and first['complete'] is False
+        assert first['scannedGlyphs'] == 4 * 256
+        assert read({**selector, 'cursor': first['pageCursor']})['mappedGlyphs'] == 4 * 256
+        second = read({**compact, 'cursor': first['nextCursor']})
+        full = read({**selector, 'cursor': second['pageCursor']})
+        assert second['nextCursor'] == full['nextCursor']
+        assert second['items'] == [{
+            'characters': 'AV', 'left': 'A', 'right': 'V', 'languages': ['en'],
+            'effective': {'status': 'native', 'value': 0}, 'hasException': True, 'hasGroupPair': True,
+        }]
+        assert full['items'][0]['coverage']['glyphPair'] == 0 and full['provenance']
+        for limit in (0, 21, True):
+            with pytest.raises(ServiceError, match='Compact proof limit'):
+                read({**compact, 'limit': limit})
+    finally:
+        service.close()
+
+
+def test_kerning_proof_usage_counts_mcp_responses_and_is_desktop_only(monkeypatch, tmp_path):
+    import asyncio
+    import httpx
+    from glyphs_mcp_sidecar.jobs import JobStore
+    from glyphs_mcp_sidecar.server import create_server
+    from glyphs_mcp_sidecar.service import SidecarService
+    from test_simple_v2_http_route import HEADERS, packet
+
+    _, adapter, document, selector = fixture(monkeypatch)
+    token = 'test-token'
+    service = SidecarService(adapter, jobs=JobStore(tmp_path), initialize_status=False)
+    app = create_server(service, control_token=token).http_app(path='/mcp', stateless_http=True, json_response=True)
+
+    async def exercise():
+        async with app.lifespan(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+                async def proof(request):
+                    response = await client.post('/mcp', headers=HEADERS, json=packet('tools/call', {
+                        'name': 'read_entities', 'arguments': {
+                            'document_id': document, 'entities': [request], 'fields': ['pairs'],
+                        },
+                    }))
+                    assert response.status_code == 200
+                    return response.json()['result']
+
+                compact = {**selector, 'detail': 'compact'}
+                first = await proof(compact)
+                values = first['structuredContent']['data'][0]['values']
+                replay = dict(selector)
+                if values['pageCursor']:
+                    replay['cursor'] = values['pageCursor']
+                full = await proof(replay)
+                followup = await proof({**compact, 'cursor': values['nextCursor']})
+                await proof({**selector, 'cursor': values['nextCursor']})
+                assert [item['characters'] for item in values['items']] == [
+                    item['characters'] for item in full['structuredContent']['data'][0]['values']['items']
+                ]
+                assert len(first['content'][0]['text']) < len(full['content'][0]['text'])
+
+                query = '/internal/tasks?version=2&includeUsage=1'
+                assert (await client.get(query)).status_code == 403
+                headers = {'Authorization': 'Bearer ' + token}
+                plain = (await client.get('/internal/tasks?version=2', headers=headers)).json()['data']
+                assert 'proofUsage' not in plain
+                page = (await client.get(query + '&revision=' + plain['revision'], headers=headers)).json()['data']
+                assert page['unchanged'] is True
+                full_run, compact_run = page['proofUsage']
+                assert (compact_run['mode'], compact_run['calls']) == ('compact', 2)
+                assert (full_run['mode'], full_run['calls']) == ('full', 2)
+                assert full_run['responseBytes'] > compact_run['responseBytes'] > 0
+                assert compact_run['estimatedTokens'] == sum(
+                    (len(result['content'][0]['text'].encode()) + 3) // 4 for result in (first, followup)
+                )
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        service.close()
+
+
+def test_candidates_are_bounded_immutable_and_shared_across_language_order():
+    dataset = api().dataset
+    rows = dataset.candidates(['en', 'fr'])
+    assert rows is dataset.candidates(['fr', 'en'])
+    assert isinstance(rows, tuple) and isinstance(rows[0][1], tuple)
+    for language in dataset.languages()[:6]:
+        dataset.candidates([language])
+    assert dataset._ranked_pairs.cache_info().currsize <= 4
+
+
+def test_cached_binding_checks_unicode_before_generation_notification(monkeypatch):
+    f, adapter, doc, request = fixture(monkeypatch)
+    f.parent.isDocumentEdited = lambda: True
+    cursor = page(adapter, doc, request)['nextCursor']
+    f.glyphs['A'].unicode = '0058'
+    with pytest.raises(BridgeError) as error:
+        page(adapter, doc, dict(request, cursor=cursor))
+    assert error.value.code == 'stale_kerning_cursor'
+    assert not any(result['items'] for result in pages(adapter, doc, request))
+
+
+def test_usage_is_optional_and_counts_escaped_utf8(monkeypatch):
+    import asyncio
+    from fastmcp.tools.tool import ToolResult
+    from mcp.types import CallToolResult
+    from glyphs_mcp_sidecar.proof_usage import ProofUsage
+
+    usage = ProofUsage()
+    context = NS(message=NS(name='read_entities', arguments={'entities': [{'kind': 'kerning_proof'}]}))
+    result = ToolResult(structured_content={'ok': True, 'data': [
+        {'values': {'nextCursor': None, 'characters': 'Ń"\\\n'}}]})
+
+    async def deliver(_):
+        return result
+
+    assert asyncio.run(usage.on_call_tool(context, deliver)) is result
+    encoded = CallToolResult(content=result.content, structuredContent=result.structured_content)
+    assert usage.snapshot()[0]['responseBytes'] == len(encoded.model_dump_json(by_alias=True, exclude_none=True).encode())
+
+    def broken(*_):
+        raise RuntimeError('metrics unavailable')
+    monkeypatch.setattr(usage, '_record', broken)
+    assert asyncio.run(usage.on_call_tool(context, deliver)) is result
+    result.structured_content = {'ok': True, 'data': []}
+    assert asyncio.run(usage.on_call_tool(context, deliver)) is result
+    assert len(usage.snapshot()) == 1

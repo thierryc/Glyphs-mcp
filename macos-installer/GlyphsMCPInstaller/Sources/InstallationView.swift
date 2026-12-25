@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 import GlyphsMCPInstallerCore
 
@@ -88,6 +89,7 @@ struct InstallationView: View {
             Text("Optional plugins").font(.title3.bold())
             SetupCardGrid {
                 BeztraceSetupCard { showingBeztraceSetup = true }
+                IncrementalWebfontsCard()
             }
         }
     }
@@ -458,5 +460,135 @@ struct ScrollEdgeShadowView<Content: View>: View {
             endPoint: top ? .bottom : .top
         )
         .frame(height: shadowDepth).opacity(strength).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+// Glyphs owns the install prompt and the resulting bundle. Keep this external
+// companion out of Install All, server receipts and automatic removal.
+private struct IncrementalWebfontsCard: View {
+    @EnvironmentObject private var installer: InstallerViewModel
+    @State private var downloading = false
+    @State private var requested = false
+    @State private var existing: URL?
+    @State private var failure: String?
+
+    var body: some View {
+        DesktopCatalogCard {
+            Image(systemName: "textformat.abc").font(.system(size: 36))
+                .foregroundStyle(Color.accentColor).accessibilityHidden(true)
+        } title: {
+            Text("Incremental Webfonts").font(.headline)
+        } detail: {
+            Text("Export an incremental WOFF2, font patches and a complete fallback from Glyphs 4.")
+        } status: {
+            DesktopStatus(title: status, tone: downloading ? .progress : .neutral, spinning: downloading)
+        } actions: {
+            if let existing {
+                DesktopActionButton(title: "Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([existing])
+                }
+            } else {
+                DesktopActionButton(title: "Install with Glyphs…", emphasis: .primary, action: install)
+                    .disabled(downloading || installer.operationsBusy || installer.application == nil)
+            }
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if let failure { Text(failure).foregroundStyle(.orange).textSelection(.enabled) }
+                Text("Native for Apple silicon and Intel. Includes the W3C encoder. Some language data downloads on request.")
+                DesktopTextLink("Setup and source on GitHub", destination: GlyphsIFTArchive.project)
+            }.font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear { existing = GlyphsIFTArchive.installedCopy() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            existing = GlyphsIFTArchive.installedCopy()
+            requested = false
+        }
+    }
+
+    private var status: String {
+        if downloading { return "Verifying download…" }
+        if existing != nil { return "Existing copy found" }
+        if requested { return "Confirm in Glyphs, then reopen Glyphs" }
+        if installer.application == nil { return "Glyphs 4 required" }
+        return "Native preview · 1.0 beta 1"
+    }
+
+    private func install() {
+        guard !downloading, !installer.operationsBusy, let app = installer.application?.appURL else { return }
+        existing = GlyphsIFTArchive.installedCopy()
+        guard existing == nil else { return }
+        downloading = true
+        failure = nil
+        Task { @MainActor in
+            defer { downloading = false }
+            do {
+                let plugin = try await GlyphsIFTArchive.download()
+                existing = GlyphsIFTArchive.installedCopy()
+                guard existing == nil, !installer.operationsBusy, installer.application?.appURL == app else {
+                    failure = AppLocalization.text("Setup changed during the download. Check the selected Glyphs app and existing plug-ins.")
+                    return
+                }
+                _ = try await NSWorkspace.shared.open([plugin], withApplicationAt: app, configuration: .init())
+                requested = true
+            } catch {
+                failure = error.presentationDescription()
+            }
+        }
+    }
+}
+
+private enum GlyphsIFTArchive {
+    static let project = URL(string: "https://github.com/thierryc/GlyphsIFT")!
+    static let version = "1.0.0-beta.1"
+    static let checksum = "3ecaabdd8e59a3c52e772468baf2f1f3c8e009d1b2b98cf660b0c51f29ed5e5e"
+    static let name = "Incremental Webfonts.glyphsFileFormat"
+    static let identifier = "com.thierrycharbonnel.IncrementalWebfontsExporter"
+
+    static func installedCopy(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+        let folder = home.appendingPathComponent("Library/Application Support/Glyphs 4/Plugins")
+        let items = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        return items?.first { url in
+            url.lastPathComponent == name || (url.pathExtension == "glyphsFileFormat" &&
+                Bundle(url: url.resolvingSymlinksInPath())?.bundleIdentifier == identifier)
+        }
+    }
+
+    static func download() async throws -> URL {
+        let url = project.appendingPathComponent("releases/download/v\(version)/GlyphsIFT-\(version).zip")
+        let (file, response) = try await URLSession.shared.download(from: url)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try extract(file)
+    }
+
+    static func extract(_ file: URL) throws -> URL {
+        guard let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes == 24_217_078,
+              SHA256.hash(data: try Data(contentsOf: file)).map({ String(format: "%02x", $0) }).joined() == checksum
+        else { throw InstallerError.localized("The GlyphsIFT download failed verification. No plug-in was opened.") }
+
+        // Glyphs may read the bundle after the Open event returns. Leave the
+        // unique staging directory in macOS temporary storage on success.
+        let fm = FileManager.default
+        let stage = fm.temporaryDirectory.appendingPathComponent("GlyphsIFT-" + UUID().uuidString)
+        try fm.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            let ditto = Process()
+            ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            ditto.arguments = ["-x", "-k", file.path, stage.path]
+            try ditto.run()
+            ditto.waitUntilExit()
+            let plugin = stage.appendingPathComponent(name)
+            guard ditto.terminationStatus == 0, let bundle = Bundle(url: plugin), bundle.bundleIdentifier == identifier,
+                  bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "10002",
+                  fm.isExecutableFile(atPath: plugin.appendingPathComponent("Contents/MacOS/GlyphsIFT").path),
+                  fm.isExecutableFile(atPath: plugin.appendingPathComponent("Contents/Helpers/font2ift").path),
+                  fm.fileExists(atPath: plugin.appendingPathComponent("Contents/Resources/encoder-manifest.json").path),
+                  fm.fileExists(atPath: plugin.appendingPathComponent("Contents/CodeResources").path)
+            else { throw InstallerError.localized("The Incremental Webfonts bundle could not be verified.") }
+            return plugin
+        } catch {
+            try? fm.removeItem(at: stage)
+            throw error
+        }
     }
 }

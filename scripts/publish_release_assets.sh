@@ -216,14 +216,14 @@ if [[ "$publish" == "1" ]]; then
     gh release edit "$tag" --draft=false --prerelease=true --latest=false
     gh api "repos/thierryc/Glyphs-mcp/releases/tags/$tag" | \
       "$python_bin" "$repo_root/scripts/release_discovery.py" --tag "$tag" --published "${assets[@]}"
-    echo "Published BETA: https://github.com/thierryc/Glyphs-mcp/releases/tag/$tag"
-    echo "Publish the exact signed appcast bytes to lit/v2-beta only after archive verification."
+    echo "Published BETA with verified public downloads: https://github.com/thierryc/Glyphs-mcp/releases/tag/$tag"
   else
     gh release edit "$tag" --draft=false --prerelease=false --latest
     gh api repos/thierryc/Glyphs-mcp/releases/latest | \
       "$python_bin" "$repo_root/scripts/release_discovery.py" --tag "$tag" --published "${assets[@]}"
-    echo "Published and discoverable: https://github.com/thierryc/Glyphs-mcp/releases/latest"
+    echo "Published with verified public downloads: https://github.com/thierryc/Glyphs-mcp/releases/latest"
   fi
+  echo "Complete the VirtualBuddy fresh-install and public-channel update checks in macos-installer/RELEASING.md before announcing the release."
 else
   echo "Verified assets uploaded. Release remains a draft; it is not discoverable as Latest."
 fi

@@ -60,6 +60,7 @@ from update_checker import (
     UpdatePreferences,
     cached_update_result,
     fetch_update,
+    requires_desktop_installer,
 )
 from update_helper import (
     OPT_IN_DEFAULTS_KEY as IN_APP_UPDATES_DEFAULTS_KEY,
@@ -440,10 +441,12 @@ class MCPBridgePlugin(GeneralPlugin):
 
     @objc.python_method
     def _begin_helper_probe(self):
+        version = getattr(self, "_update_latest_version", None)
         if (
             not self._update_checks_enabled()
             or getattr(self, "_update_state", None) != "available"
-            or not getattr(self, "_update_latest_version", None)
+            or not version
+            or requires_desktop_installer(version)
         ):
             return False
         if not self._in_app_updates_opted_in():
@@ -458,7 +461,6 @@ class MCPBridgePlugin(GeneralPlugin):
             return False
         self._helper_probe_generation += 1
         generation = self._helper_probe_generation
-        version = self._update_latest_version
         glyphs_major = self._current_glyphs_major()
         self._helper_state = "probing"
         self._helper_error = None
@@ -514,7 +516,7 @@ class MCPBridgePlugin(GeneralPlugin):
         ):
             return False
         version = getattr(self, "_update_latest_version", None)
-        if not version:
+        if not version or requires_desktop_installer(version):
             return False
         request_id = str(uuid.uuid4())
         glyphs_major = self._current_glyphs_major()
@@ -2126,7 +2128,11 @@ class MCPBridgePlugin(GeneralPlugin):
                 else tr("update.disabled")
             )
             if checks_enabled and getattr(self, "_update_state", None) == "available":
-                if helper_state in ("probing", "authorizing", "resolving"):
+                version = getattr(self, "_update_latest_version", None)
+                if not preparation_active and requires_desktop_installer(version):
+                    helper_state = "installer_required"
+                    update_text = tr("update.installer_required", version=version)
+                elif helper_state in ("probing", "authorizing", "resolving"):
                     update_text = tr("update.preparing")
                 elif helper_state == "downloading":
                     update_text = tr("update.downloading")
@@ -2210,7 +2216,9 @@ class MCPBridgePlugin(GeneralPlugin):
             if release_button is not None:
                 show_release = bool(
                     update_available
-                    and helper_state in ("not_opted_in", "unavailable", "error", "ready")
+                    and helper_state in (
+                        "installer_required", "not_opted_in", "unavailable", "error", "ready"
+                    )
                 )
                 release_button.setHidden_(not show_release)
                 release_button.setEnabled_(show_release)

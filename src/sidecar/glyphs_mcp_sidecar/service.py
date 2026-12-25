@@ -167,6 +167,8 @@ class SidecarService:
                                details=health.refusal(value))
 
     def _collect_status(self, *, bridge_status=None) -> dict[str, Any]:
+        from .compact_proof import CAPABILITY as COMPACT_PROOF, NATIVE_CAPABILITY
+
         try:
             bridge = dict(bridge_status) if bridge_status is not None else {"reachable": True, **dict(self.bridge.status())}
             from glyphs_mcp_protocol.task_conflicts import CAPABILITY
@@ -182,6 +184,10 @@ class SidecarService:
             # Optional external tooling must not prevent native workflows or startup.
             worker = {'available': False, 'error': {'code': 'worker_unavailable', 'message': str(exc)}}
         comparison = self.comparison_worker.status()
+        advertised_reads = (bridge.get("readCapabilities") or []) if bridge.get("reachable") else []
+        reads = [name for name in READ_CAPABILITIES if name in advertised_reads]
+        if NATIVE_CAPABILITY in reads:
+            reads.append(COMPACT_PROOF)  # Sidecar projection of the native proof contract.
         advertised_writes = bridge.get("writeCapabilities") or []
         job_capabilities = sorted(set(
             recognized_job_capabilities(bridge.get("jobCapabilities"))
@@ -217,13 +223,12 @@ class SidecarService:
                                 "font.export.static.v1", "font.export.variable.v1"
                             )
                         ) else []),
-            "readCapabilities": [name for name in READ_CAPABILITIES
-                                 if name in (bridge.get("readCapabilities") or [])],
+            "readCapabilities": reads,
             "writeCapabilities": [name for name in (*OUTLINE_WRITE_CAPABILITIES, "outline.normalize-closed-seam.v1", "outline.fit-polygon.v1", NATIVE_WRITE_CAPABILITY, dimensions.WRITE_CAPABILITY, "kerning.edit.exact.v1", "font.checkpoint-restore.v1", "document.create.v1", "document.duplicate.v1", "document.open.v1", "document.import.v1", "document.close.v1", "document.activate.v1", "document.edit-tab.open.v1", "document.edit-tab.review.v1")
                                   if name in advertised_writes and (name != NATIVE_WRITE_CAPABILITY or native_actions)],
             "nativeActions": native_actions,
-            **({"nativeFilters": bridge["nativeFilters"]} if "filters.inventory.v1" in
-               (bridge.get("readCapabilities") or []) and "nativeFilters" in bridge else {}),
+            **({"nativeFilters": bridge["nativeFilters"]} if "filters.inventory.v1" in reads
+               and "nativeFilters" in bridge else {}),
             "jobCapabilities": job_capabilities,
             "comparisonWorker": comparison,
             "comparisonCapabilities": comparison.get("jobCapabilities", []),
@@ -319,6 +324,14 @@ class SidecarService:
         self, document_id: str, entities: list[dict[str, Any]], fields: list[str]
     ) -> list[dict[str, Any]]:
         try:
+            if any(item.get('kind') == 'kerning_proof' and 'detail' in item for item in entities):
+                from . import compact_proof
+                if len(entities) != 1 or entities[0]['detail'] != 'compact':
+                    raise ServiceError('invalid_request', 'Use detail:compact with a sole kerning_proof selector')
+                return compact_proof.read(
+                    lambda selectors, keys: self.bridge.read_entities(str(document_id), selectors, keys),
+                    entities, fields, ServiceError,
+                )
             if any(str(item.get('kind','')).startswith('checkpoint_') for item in entities):
                 from .checkpoint_history import read
                 return read(self, str(document_id), entities, fields)

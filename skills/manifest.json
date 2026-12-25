@@ -10,6 +10,10 @@
       "surface": "glyphs-mcp-v2"
     },
     {
+      "name": "glyphs-mcp-spacecraft",
+      "surface": "glyphs-mcp-v2"
+    },
+    {
       "name": "glyphs-mcp-kerning",
       "surface": "glyphs-mcp-v2"
     },

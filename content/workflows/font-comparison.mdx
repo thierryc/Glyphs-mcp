@@ -3,7 +3,7 @@ title: Compare compiled fonts
 ---
 
 Glyphs MCP 2.0.2 adds `compare_fonts` for compiled static and variable TTFs.
-Diffenator is deferred to a future release and is not offered in Setup in 2.3.0.
+Diffenator distribution remains deferred in 2.11.0. Setup has no installation option.
 A maintained fork is planned to replace `youseedee` with an independently written
 reader for bundled Unicode data, preserving offline comparisons. Before
 redistribution, that fork must pass dependency and license checks, comparison
@@ -21,6 +21,16 @@ remain separate. Git source reconstruction and standalone proofs are deferred.
 Call `get_status` and require `font.compare.diffenator.v1` in
 `comparisonCapabilities`. `comparisonWorker` explains runtime availability.
 A disconnected native bridge does not prevent comparing existing font binaries.
+
+| `comparisonWorker.state` | Meaning |
+| --- | --- |
+| `deferred` | Distribution is intentionally deferred. Omit this from health warnings. No action is needed. |
+| `missing` | No managed runtime is installed. |
+| `invalid` | The installation is incomplete, incompatible or failed verification. Inspect `comparisonWorker.error`. |
+| `available` | Discovery passed. The worker verifies runtime files again before execution. |
+
+Only `available` advertises the comparison capability. A comparison request
+while deferred returns `comparison_deferred` without registering a job.
 
 ```json
 {
@@ -67,5 +77,5 @@ existing destinations. `apply_job` cannot apply a comparison result to a font.
 
 The comparison tool is included in the stable release. The optional runtime's catalog
 entry stays unavailable until signed, notarized assets and architecture acceptance
-are recorded. Setup explains this state; it does not install an ambient CLI or
+are recorded. The sidecar ignores ambient CLI installations and does not
 download packages during app startup. Browser screenshots are deferred.

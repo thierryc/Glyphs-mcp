@@ -38,6 +38,7 @@ final class DesktopModel: ObservableObject {
     var onWelcome: (() -> Void)?
     func showWelcome() { onWelcome?() }
     @Published private(set) var tasks: [DesktopTask] = []
+    @Published private(set) var proofUsage: [DesktopProofUsage]?
     private var taskIndex: [DesktopTaskReference] = []
     @Published private(set) var tasksNotice: String?
     @Published private(set) var taskHistoryNotice: String?
@@ -111,6 +112,8 @@ final class DesktopModel: ObservableObject {
     private var visibility = DesktopMonitorPolicy()
     private var sampler: Task<Void, Never>?
     private var refreshing = false
+    private let monitor = DesktopInstallationMonitor()
+    private typealias TokenRead = Task<String, Error>
     private var jobEvents: DesktopJobEvents?
     private var eventPending = false
     private var lastAttempt = ContinuousClock.now
@@ -205,16 +208,28 @@ final class DesktopModel: ObservableObject {
     }
 
     func refresh() async {
-        let current = DesktopInstallation()
+        let before = taskGeneration
+        let current = await monitor.installation()
+        guard before == taskGeneration, !Task.isCancelled else { return }
         updateInstallation(current)
-        if current.hasServer && !controlling {
-            Task { await refreshTasks() }
+        let generation = taskGeneration
+        let token = current.hasServer && !controlling ? readToken() : nil
+        if let token {
+            Task {
+                guard generation == taskGeneration else { return }
+                await refreshTasks(initialToken: token)
+            }
             startHistorySync()
         }
         eventPending = false
         lastAttempt = .now
         updateSampler()
-        await refreshStatus(current)
+        await refreshStatus(current, tokenRead: token)
+    }
+
+    private func readToken() -> TokenRead {
+        let url = tokenURL
+        return Task { [monitor] in try await monitor.token(at: url) }
     }
 
     private func updateInstallation(_ current: DesktopInstallation) {
@@ -226,6 +241,7 @@ final class DesktopModel: ObservableObject {
         installation = current
         guard changedServer else { return }
         lastGlyphsHealth = nil
+        proofUsage = nil
         taskGeneration = UUID()
         historySync?.cancel(); historySync = nil
         pendingTaskClear = false; taskRequests = DesktopTaskRequests()
@@ -241,7 +257,7 @@ final class DesktopModel: ObservableObject {
         }
     }
 
-    private func refreshStatus(_ current: DesktopInstallation) async {
+    private func refreshStatus(_ current: DesktopInstallation, tokenRead: TokenRead?) async {
         guard !refreshing else { return }
         // A control request can outlast the pending timer. Keep the monitor
         // scheduled while the shared control helper owns the service.
@@ -256,14 +272,15 @@ final class DesktopModel: ObservableObject {
         if running && !glyphsRunning { lastGlyphsHealth = nil }
         glyphsRunning = running
         let generation = taskGeneration
-        guard current.hasServer else {
+        guard current.hasServer, let tokenRead else {
             status = nil; notice = ""; stale = false; serviceRunning = nil
             tasksStale = tasksObservedAt != nil
             tasksNotice = NSLocalizedString("Install Glyphs MCP in Setup to show Tasks.", comment: "Tasks prerequisite")
             return
         }
         do {
-            let token = try String(contentsOf: tokenURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            let token = try await tokenRead.value
+            guard generation == taskGeneration, !controlling, !Task.isCancelled else { return }
             let request = DesktopStatusRequest.make(port: current.port, token: token)
             let (data, response) = try await URLSession.shared.data(for: request)
             guard generation == taskGeneration, !controlling, !Task.isCancelled else { return }
@@ -272,11 +289,8 @@ final class DesktopModel: ObservableObject {
                 remember("Activity request: HTTP \(code.map(String.init) ?? "unknown").")
                 throw InstallerError.userFacing(DesktopDiagnostics.statusFailure(code))
             }
-            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            guard object?["ok"] as? Bool == true, let payload = object?["data"] else {
-                throw InstallerError.localized("The server could not report its current activity.")
-            }
-            let observed = try JSONDecoder().decode(DesktopServerStatus.self, from: JSONSerialization.data(withJSONObject: payload))
+            let observed = try await Task.detached(priority: .utility) { try DesktopStatusRequest.decode(data) }.value
+            guard generation == taskGeneration, !controlling, !Task.isCancelled else { return }
             // A reachable sidecar can lose its bridge data as soon as Glyphs quits.
             if let health = observed.health, health.version == 1, health.available == true {
                 let footprint = health.signals?["footprint"]
@@ -316,6 +330,11 @@ final class DesktopModel: ObservableObject {
     }
 
     func refreshTasks(loadMore: Bool = false) async {
+        await refreshTasks(loadMore: loadMore, initialToken: nil)
+    }
+
+    private func refreshTasks(loadMore: Bool = false, initialToken: TokenRead?) async {
+        var token = initialToken
         guard installation.hasServer, !controlling else { return }
         if loadMore && tasksNextCursor == nil { return }
         taskRequests.enqueue(loadMore: loadMore)
@@ -327,13 +346,14 @@ final class DesktopModel: ObservableObject {
             if pageRequest && tasksNextCursor == nil { continue }
             let clear = pendingTaskClear
             pendingTaskClear = false
-            await fetchTasks(loadMore: pageRequest, clear: clear)
+            await fetchTasks(loadMore: pageRequest, clear: clear, tokenRead: token ?? readToken())
+            token = nil
         }
     }
 
-    private func requestTaskPage(cursor: Int, revision: String?, includeIndex: Bool) async throws -> DesktopTaskPage {
-        let token = try String(contentsOf: tokenURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        let request = DesktopTaskPage.request(port: installation.port, token: token, cursor: cursor,
+    private nonisolated func requestTaskPage(port: Int, token: String, cursor: Int, revision: String?,
+                                             includeIndex: Bool) async throws -> DesktopTaskPage {
+        let request = DesktopTaskPage.request(port: port, token: token, cursor: cursor,
                                               revision: revision, includeIndex: includeIndex)
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode
@@ -349,16 +369,21 @@ final class DesktopModel: ObservableObject {
     }
 
     private enum TaskInventoryError: Error { case unsupported }
-    private func fetchTasks(loadMore: Bool, clear: Bool) async {
+    private func fetchTasks(loadMore: Bool, clear: Bool, tokenRead: TokenRead) async {
         let generation = taskGeneration
         let requestedRevision = taskRevision
         func current() -> Bool { generation == taskGeneration && requestedRevision == taskRevision && !controlling && !Task.isCancelled }
         do {
+            let token = try await tokenRead.value
+            guard current() else { return }
+            let port = installation.port
             let cursor = loadMore ? tasksNextCursor ?? 0 : 0
-            var page = try await requestTaskPage(cursor: cursor, revision: clear ? nil : taskRevision, includeIndex: clear)
+            var page = try await requestTaskPage(port: port, token: token, cursor: cursor,
+                                                 revision: clear ? nil : taskRevision, includeIndex: clear)
             guard current() else { return }
             if page.version == 2 && page.unchanged == true {
                 guard !clear, !loadMore, page.revision == taskRevision else { throw URLError(.cannotParseResponse) }
+                if proofUsage != page.proofUsage { proofUsage = page.proofUsage }
                 tasksObservedAt = Date(timeIntervalSince1970: page.observedAt)
                 tasksStale = false; tasksNotice = nil
                 return
@@ -368,7 +393,7 @@ final class DesktopModel: ObservableObject {
             let selectedMissing = selectedTaskID.map { !pageIDs.contains($0) } ?? false
             if replaced && page.index == nil && (loadedEarlierPages || selectedMissing || hasClearedTaskHistory) {
                 // Only request the full ID/revision index when reconciling older or hidden rows.
-                page = try await requestTaskPage(cursor: 0, revision: nil, includeIndex: true)
+                page = try await requestTaskPage(port: port, token: token, cursor: 0, revision: nil, includeIndex: true)
                 guard current() else { return }
             }
             var rows = page.mergingHistory(replaced && page.index == nil ? [] : tasks)
@@ -380,8 +405,8 @@ final class DesktopModel: ObservableObject {
                 // Re-read each affected page once before publishing the new generation.
                 for (offset, reference) in index.filter(\.closed).enumerated()
                     where previouslyLoaded.contains(reference.id) && !loadedIDs.contains(reference.id) {
-                    let replacement = try await requestTaskPage(cursor: offset, revision: offset == 0 ? nil : page.revision,
-                                                                includeIndex: false)
+                    let replacement = try await requestTaskPage(port: port, token: token, cursor: offset,
+                                                                revision: offset == 0 ? nil : page.revision, includeIndex: false)
                     guard current() else { return }
                     guard replacement.reset != true, replacement.revision == page.revision,
                           replacement.index == nil || replacement.index == page.index,
@@ -406,6 +431,7 @@ final class DesktopModel: ObservableObject {
             taskRevision = page.revision
             supportsAutomaticTaskHistory = page.version == 2
             tasks = rows
+            if cursor == 0 && proofUsage != page.proofUsage { proofUsage = page.proofUsage }
             tasksNextCursor = page.nextHistoryCursor(in: rows, ignoring: taskHistoryState.clearedIDs, fullIndex: fullIndex)
             if completeTaskIndex && !canClearTaskHistory { tasksNextCursor = nil }
             if clear { applyTaskClear(index) }

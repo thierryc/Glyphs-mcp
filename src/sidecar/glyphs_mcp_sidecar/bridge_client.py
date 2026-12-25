@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import json
+import time
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+
+_probe_deadline = ContextVar("bridge_probe_deadline", default=None)
+
+
+@contextmanager
+def probe_deadline(deadline):
+    """Limit background reads without changing concurrent clients' socket timeouts."""
+    token = _probe_deadline.set(deadline)
+    try:
+        yield
+    finally:
+        _probe_deadline.reset(token)
 
 
 class BridgeClientError(RuntimeError):
@@ -61,8 +77,14 @@ class BridgeClient:
                 "Content-Type": "application/json",
             },
         )
+        timeout = self.timeout
+        deadline = _probe_deadline.get()
+        if deadline is not None and path in ("/v1/status", "/v1/operation", "/v1/save-operation"):
+            timeout = min(timeout, deadline - time.monotonic())
+            if timeout <= 0:
+                raise BridgeClientError("bridge_timeout", "Background read budget exhausted")
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with urlopen(request, timeout=timeout) as response:
                 payload = json.loads(response.read())
         except HTTPError as exc:
             try:

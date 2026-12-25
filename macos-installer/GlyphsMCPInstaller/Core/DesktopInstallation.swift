@@ -398,7 +398,47 @@ public enum ComponentNotice: Equatable {
 }
 
 /// Read the existing installation without migrating or rewriting preferences.
-public struct DesktopInstallation: Equatable {
+/// Only the two configuration files are cached. Links, their targets and
+/// fallback executables are checked on each poll, including in development.
+public actor DesktopInstallationMonitor {
+    private struct Stamp: Equatable {
+        let inode: UInt64
+        let modified: Date
+        let size: UInt64
+
+        init?(_ url: URL) {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  let inode = attrs[.systemFileNumber] as? NSNumber,
+                  let modified = attrs[.modificationDate] as? Date,
+                  let size = attrs[.size] as? NSNumber else { return nil }
+            self.inode = inode.uint64Value
+            self.modified = modified
+            self.size = size.uint64Value
+        }
+    }
+    private let home: URL
+    private var files: [URL: (Stamp, [String: Any])] = [:]
+
+    public init(home: URL = FileManager.default.homeDirectoryForCurrentUser) { self.home = home }
+
+    public func installation() -> DesktopInstallation {
+        DesktopInstallation(home: home) { url in
+            let stamp = Stamp(url)
+            if let stamp, let cached = files[url], cached.0 == stamp { return cached.1 }
+            files[url] = nil
+            guard let value = DesktopInstallation.readMetadata(url) else { return [:] }
+            if let stamp { files[url] = (stamp, value) }
+            return value
+        }
+    }
+
+    public func token(at url: URL) throws -> String {
+        try String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+public struct DesktopInstallation: Equatable, Sendable {
     public let root: URL
     public let components: Set<String>
     public let version: String?
@@ -421,10 +461,21 @@ public struct DesktopInstallation: Equatable {
     public var isDevelopmentLinked: Bool { !developmentLinkedComponents.isEmpty }
     public var endpoint: URL { URL(string: "http://127.0.0.1:\(port)/mcp/")! }
 
+    fileprivate static func readMetadata(_ url: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if url.pathExtension == "plist" {
+            return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
-        root = home.appendingPathComponent("Library/Application Support/Glyphs MCP/lean-v2")
-        let receipt = (try? Data(contentsOf: root.appendingPathComponent("installation.json")))
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        self.init(home: home) { Self.readMetadata($0) ?? [:] }
+    }
+
+    fileprivate init(home: URL, metadata: (URL) -> [String: Any]) {
+        root = home.appendingPathComponent("Library/Application Support/Glyphs MCP/lean-v2", isDirectory: true)
+        let receipt = metadata(root.appendingPathComponent("installation.json"))
         let plugins = home.appendingPathComponent("Library/Application Support/Glyphs 4/Plugins")
         let bundles = ["mcp": "Glyphs MCP Bridge.glyphsPlugin",
                        "curve-inspector": "Glyphs Curve Inspector.glyphsReporter",
@@ -453,9 +504,7 @@ public struct DesktopInstallation: Equatable {
             .flatMap(GlyphDiffReaderContract.init(dictionary:))
         version = receipt["version"] as? String
         let agent = home.appendingPathComponent("Library/LaunchAgents/\(DesktopIdentity.serviceLabel).plist")
-        let settings = (try? Data(contentsOf: agent)).flatMap {
-            try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any]
-        } ?? [:]
+        let settings = metadata(agent)
         let args = settings["ProgramArguments"] as? [String] ?? []
         let environment = settings["EnvironmentVariables"] as? [String: String] ?? [:]
         let fallbackPython = root.appendingPathComponent("runtime/bin/python3")

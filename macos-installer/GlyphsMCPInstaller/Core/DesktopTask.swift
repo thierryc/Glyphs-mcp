@@ -212,6 +212,15 @@ public struct DesktopTaskReference: Decodable, Equatable {
     }
 }
 
+public struct DesktopProofUsage: Decodable, Equatable, Identifiable {
+    public let id: String
+    public let mode: String
+    public let updatedAt: TimeInterval
+    public let calls: Int
+    public let responseBytes: Int64
+    public let estimatedTokens: Int
+}
+
 public struct DesktopTaskPage: Decodable, Equatable {
     public let version: Int
     public let observedAt: TimeInterval
@@ -222,11 +231,13 @@ public struct DesktopTaskPage: Decodable, Equatable {
     public let unchanged: Bool?
     public let reset: Bool?
     public let closedCount: Int?
+    public let proofUsage: [DesktopProofUsage]?
 
     public static func request(port: Int, token: String, cursor: Int,
                                revision: String?, includeIndex: Bool) -> URLRequest {
         var url = URLComponents(string: "http://127.0.0.1:\(port)/internal/tasks")!
         var query = [URLQueryItem(name: "version", value: "2"), URLQueryItem(name: "cursor", value: String(cursor))]
+        if cursor == 0 { query.append(URLQueryItem(name: "includeUsage", value: "1")) }
         if let revision { query.append(URLQueryItem(name: "revision", value: revision)) }
         if includeIndex { query.append(URLQueryItem(name: "includeIndex", value: "1")) }
         url.queryItems = query

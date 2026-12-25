@@ -198,6 +198,8 @@ def build(output: Path, *, runtime_root: Path | None = None, _publish: bool = Tr
     sidecar = output / "sidecar"
     sidecar.mkdir()
     _copy_tree(SIDECAR, sidecar / "glyphs_mcp_sidecar")
+    # The installed sidecar runs independently of the desktop installer.
+    shutil.copy2(REPO / "integrations/optional-tools.json", sidecar / "optional-tools.json")
     _copy_tree(PROTOCOL, sidecar / "glyphs_mcp_protocol")
     _copy_tree(CURVE / "curve_core", sidecar / "curve_core")
     _copy_tree(CURVE / "curve_repair", sidecar / "curve_repair")

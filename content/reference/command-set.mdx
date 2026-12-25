@@ -7,7 +7,7 @@ Glyphs MCP **2.8.0** provides twenty-one data/action tools plus the optional `sh
 | Tool | Arguments | Purpose |
 | --- | --- | --- |
 | `get_status` | None | Read sidecar, worker and bridge availability plus negotiated read/write/job capabilities. |
-| `list_tasks` | optional `cursor` (0), `limit` (50) | Read open workflows, blockers and paginated closed history without native polling, execution or action tokens. |
+| `list_tasks` | optional `cursor` (0), `limit` (50), `include_index` (false) | Read open workflows, blockers and paginated closed history without native polling, execution or action tokens. |
 | `list_documents` | None | Identify open documents and their paths, saved state, edit generation and native `isCurrent` (true/false/null when unavailable). |
 | `duplicate_document` | `document_id`, `idempotency_key`, optional `family_name` | Copy the current font, including unsaved edits, into an independent unsaved document. Requires `document.duplicate.v1`; never saves either font. |
 | `create_document` | `family_name`, `idempotency_key`, optional `units_per_em` (1000) | Create and open an unsaved font with one Regular master and instance. Requires `document.create.v1`. |
@@ -32,7 +32,8 @@ Glyphs MCP **2.8.0** provides twenty-one data/action tools plus the optional `sh
 ## Find an open task
 
 `list_tasks(cursor=0, limit=50)` returns all unresolved entries on every page,
-with closed history paginated separately. It correlates workflow and job IDs
+with closed history paginated separately. Set `include_index=true` only when
+you need the complete ID and revision index across all pages. It correlates workflow and job IDs
 and reports blockers and known origins. The inventory is passive: it does not
 execute, save, close, or poll a native operation and does not mint action tokens.
 Use a retained workflow ID with `get_edit_workflow` for fresh state, revision
@@ -442,6 +443,17 @@ at most 256 glyphs per read; candidate pages scan at most 256 pairs. Empty pages
 can be incomplete. Primary Unicode ambiguities are skipped. Results include
 existing group/exception coverage and unshaped proof strings, with pinned MIT
 provenance. They are pairs to inspect, without numeric recommendations.
+
+When status advertises `kerning.proof.compact.v1`, add `"detail":"compact"`
+to the selector for a sample of up to 20 pairs (default 10). A single tool call
+can advance up to four bounded native reads, stopping on the first nonempty or
+complete page. The result retains skip counts, effective status, group and
+exception indicators, and the native continuation. For a detailed view of the
+returned page, omit `detail`, keep the explicit limit and use `pageCursor` as
+`cursor` (omit it if null). Desktop **Tasks → Usage** shows recent full and
+compact proof reads for the running sidecar. Token estimates use response text
+at four UTF-8 bytes per token. Byte estimates include the tool result's text
+and structured data and exclude JSON-RPC and transport framing.
 
 For example, the mutation fields for increasing H's layer widths by 8.125 units
 are shown below. Pass them with the explicit `document_id` to `start_job`, or

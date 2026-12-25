@@ -190,6 +190,42 @@ Application replacement and component migration are separate recoverable stages.
 
 The shared process control lock covers replacement startup as well as Stop and port changes. Recovery stops replacement code before restoring files. If safe stopping fails, retain the recovery journal instead of replacing files under a running process. The same sidecar service label is associated with `cx.ap.glyphsMcp`; no second supervisor is installed.
 
+## Required download and update checks
+
+Run these checks for every stable or beta release, including patches and
+reused release artifacts. They are separate from the full native test matrix.
+
+1. **Before publication**, ask the maintainer to open VirtualBuddy and start the
+   disposable macOS release-test VM if it is unavailable. Confirm that the
+   guest can launch Glyphs with a valid license or active trial. Quit any other
+   Glyphs MCP copies in the guest and record the installed app path. Use the
+   previous published app for the channel and the exact signed candidate ZIP on
+   a private signed feed. Open the older app and use **Check for Updates → Install and
+   Relaunch**. Verify that the new app launches and matches the expected version,
+   build and signature. Run the component **Update** in Setup and check the
+   installed receipt and running bridge and sidecar identities. For a supported
+   legacy-to-v2 migration, also exercise the older in-Glyphs update panel.
+   **View Release** must offer the correct desktop installer, and any
+   **Prepare Update** action must lead to a usable update or clear installer
+   guidance. Check that it does not request a legacy ZIP for a desktop-only
+   release. An unavailable VM or a failed upgrade leaves this gate pending.
+2. **After publishing the GitHub assets, before promoting the channel feed**,
+   download every asset using its public browser URL without signing in. The
+   publisher runs this check automatically and compares the downloaded size and
+   SHA-256 with the verified local files. To retry the read-only check, pass the
+   published release JSON and the same local files to
+   `scripts/release_discovery.py --tag TAG --published`. Verify the exact DMG link
+   that will go in the release notes, docs or forum. In a clean VM snapshot,
+   open that downloaded DMG, launch the desktop app and complete a fresh Setup
+   install.
+3. **After feed promotion, before announcing completion**, fetch the hosted
+   appcast and compare its bytes with the verified signed appcast. From the
+   previous published app in VirtualBuddy, use **Check for Updates → Install
+   and Relaunch** against the actual public channel. Confirm the relaunched
+   process uses the updated bundle at the recorded path and read the version and
+   build from that bundle. Record the DMG URL and checksum, channel feed URL,
+   app path, previous and new builds, and VM results in the release record.
+   Report a failed or blocked check before calling the release verified.
 
 ## Recovery
 

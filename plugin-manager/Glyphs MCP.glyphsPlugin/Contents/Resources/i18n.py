@@ -260,12 +260,12 @@ STRINGS = {
         "zh-Hans": "重试",
     },
     "update.installer_required": {
-        "en": "View the release to download and install it.",
-        "de": "Öffnen Sie die Version, um sie herunterzuladen und zu installieren.",
-        "fr": "Consultez la version pour la télécharger et l’installer.",
-        "es": "Vea la versión para descargarla e instalarla.",
-        "pt": "Veja a versão para baixá-la e instalá-la.",
-        "zh-Hans": "查看此版本以下载并安装。",
+        "en": "Glyphs MCP {version} requires the desktop installer.",
+        "de": "Glyphs MCP {version} benötigt den Desktop-Installer.",
+        "fr": "Glyphs MCP {version} nécessite l’installateur de bureau.",
+        "es": "Glyphs MCP {version} requiere el instalador de escritorio.",
+        "pt": "O Glyphs MCP {version} requer o instalador de desktop.",
+        "zh-Hans": "Glyphs MCP {version} 需要使用桌面安装程序。",
     },
     "update.downloading": {
         "en": "Downloading…",

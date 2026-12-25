@@ -31,4 +31,19 @@ Validate component combinations, upgrades, removal, interrupted installation and
 
 Record which checks were run on unsigned, signed and final notarized artifacts. Documentation-only updates do not retroactively change the source manifest or acceptance report belonging to an already signed installer.
 
-Follow the repository's `macos-installer/RELEASING.md` for local release commands. Public publication is separate from local acceptance.
+## Download and update acceptance
+
+For every stable and beta release, ask the maintainer to open VirtualBuddy and
+start the disposable release-test VM if it is unavailable. Before publication,
+verify an actual signed upgrade from the previous published app. Check the
+desktop app's update and relaunch, the component upgrade in Setup, and any
+update action exposed inside Glyphs.
+
+After the GitHub assets are public, verify their anonymously downloaded bytes
+and complete a fresh install from the exact public DMG in the VM. After appcast
+promotion, repeat the older-to-newer upgrade against the public channel.
+Record the download URL, checksum, feed, before-and-after builds and actual VM
+results before announcing the release.
+
+Follow the repository's `macos-installer/RELEASING.md` for the release sequence
+and commands. Public publication is separate from local acceptance.

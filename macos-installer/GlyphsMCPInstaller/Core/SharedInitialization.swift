@@ -56,27 +56,51 @@ public enum GlyphsPythonCheckState: Equatable, Sendable {
         guard case .failed(let message, true) = self else { return self }
         return .skipped(message)
     }
+
+    public static func verificationFailed(_ message: String, detection: GlyphsPythonDetection?) -> Self {
+        .failed(message, canSkip: detection?.availability == .present)
+    }
 }
 
 /// Interpreter evidence belongs to the exact check, never the private MCP Python.
 public struct GlyphsPythonDetection: Equatable, Sendable {
+    public enum Availability: Equatable, Sendable {
+        case missing, present, unknown
+    }
+
     public let path: String?
     public let nativeVersion: String?
+    public let availability: Availability
     public var isGlyphsModule: Bool { path?.contains("/Application Support/Glyphs 4/Repositories/Python/") == true }
 
     public static func parse(_ diagnostics: String, checkID: String) -> Self? {
         var path: String?
         var version: String?
+        var preferenceState: String?
+        var failureReason: String?
+        var defaultModulesMissing = false
+        var defaultFrameworkExists = false
+        var selectedFrameworkExists = false
         for line in diagnostics.split(separator: "\n") {
             guard let marker = line.range(of: "GLYPHS_MCP_SETUP:"),
                   let data = String(line[marker.upperBound...]).data(using: .utf8),
                   let row = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   row["checkId"] as? String == checkID else { continue }
             switch row["event"] as? String {
+            case "python.default-candidates":
+                if let candidates = row["candidates"] as? [[String: Any]], !candidates.isEmpty {
+                    defaultModulesMissing = candidates.allSatisfy { $0["modulePresent"] as? Bool == false }
+                    defaultFrameworkExists = candidates.contains { $0["isFile"] as? Bool == true }
+                }
             case "python.preference":
+                preferenceState = row["state"] as? String
                 if let selected = row["selectedPath"] as? String, !selected.isEmpty { path = selected }
+                let selected = row["selectedFramework"] as? [String: Any]
+                selectedFrameworkExists = selected?["isFile"] as? Bool == true
             case "python.selection":
                 if let selected = row["framework"] as? String { path = selected }
+            case "python.check-failed":
+                failureReason = row["reason"] as? String
             case "python.native-result":
                 for native in (row["stdout"] as? String ?? "").split(separator: "\n") {
                     let prefix = "GLYPHS_MCP_NATIVE_CONTEXT:"
@@ -89,7 +113,17 @@ public struct GlyphsPythonDetection: Equatable, Sendable {
             default: break
             }
         }
-        return path == nil && version == nil ? nil : Self(path: path, nativeVersion: version)
+        let availability: Availability
+        if defaultFrameworkExists || selectedFrameworkExists || version != nil {
+            availability = .present
+        } else if defaultModulesMissing && (preferenceState == "absent" || preferenceState == "empty") &&
+            failureReason == "framework-setting-missing" {
+            availability = .missing
+        } else {
+            availability = .unknown
+        }
+        guard path != nil || version != nil || availability != .unknown else { return nil }
+        return Self(path: path, nativeVersion: version, availability: availability)
     }
 }
 

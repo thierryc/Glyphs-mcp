@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import GlyphsMCPInstallerCore
+import os
 
 @MainActor
 final class InstallerViewModel: ObservableObject {
@@ -41,6 +42,7 @@ final class InstallerViewModel: ObservableObject {
     @Published private(set) var selectedGlyphsPath: String?
     var pythonCheck: GlyphsPythonCheckState { pythonSession.state }
     var pythonDetection: GlyphsPythonDetection? { pythonSession.detection }
+    var pythonModuleMissing: Bool { pythonDetection?.availability == .missing }
     var hasMultipleGlyphsCopies: Bool { GlyphsCopySelectionPolicy.showsSelector(for: applications) }
     var canSelectGlyphsCopy: Bool { !operationsBusy && refreshTask == nil }
     private static let selectedGlyphsPreference = "selectedGlyphs4ApplicationPath"
@@ -342,6 +344,8 @@ final class InstallerViewModel: ObservableObject {
             defer { if self.pythonSession.accepts(checkToken) { self.initializationStage = nil } }
             self.stage("Preparing setup files…")
             var payloadReady = false
+            var detection: GlyphsPythonDetection?
+            let interruptedOutput = OSAllocatedUnfairLock<ProcessRunner.Result?>(initialState: nil)
             do {
                 let payload = try await self.resolvePayload(operationID: checkID)
                 guard !Task.isCancelled, self.pythonSession.accepts(checkToken) else { return }
@@ -356,26 +360,15 @@ final class InstallerViewModel: ObservableObject {
                 let helper = payload.payloadDir.appendingPathComponent("Installer/install_simple_v2.py")
                 let preflightStart = Date()
                 self.stage("Checking Glyphs Python…")
-                #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("--qualify-python-check-failure") {
-                    throw InstallerError.localized("Qualification: simulated Glyphs Python check failure.")
-                }
-                #endif
                 self.diagnostic("python-check.helper-started", operationID: checkID,
                                 details: ["privatePython": python.path, "helper": helper.path, "timeoutSeconds": 60])
                 let result = try await self.runner.runCapturing(executable: python,
                     args: ["-I", "-B", helper.path, "--build", lean.path,
                            "--glyphs-app", application.appURL.path, "--preflight-only",
                            "--diagnostic-id", checkID], timeout: 60,
-                    onFailureOutput: { [weak self] output in
-                        Task { @MainActor in
-                            for line in output.stderr.prefix(32768).split(separator: "\n") { self?.record(String(line)) }
-                            self?.diagnostic("python-check.helper-interrupted", operationID: checkID,
-                                             details: ["stdout": String(output.stdout.prefix(8192)), "partialOutputRetained": true])
-                        }
-                    })
+                    onFailureOutput: { output in interruptedOutput.withLock { $0 = output } })
                 guard !Task.isCancelled, self.pythonSession.accepts(checkToken) else { return }
-                let detection = GlyphsPythonDetection.parse(result.stderr, checkID: checkID)
+                detection = GlyphsPythonDetection.parse(result.stderr, checkID: checkID)
                 for line in result.stderr.split(separator: "\n") { self.record(String(line)) }
                 self.diagnostic("python-check.helper-finished", operationID: checkID,
                                 details: ["exitCode": result.exitCode, "elapsedSeconds": Date().timeIntervalSince(preflightStart),
@@ -387,17 +380,28 @@ final class InstallerViewModel: ObservableObject {
                     let message = output.isEmpty
                         ? ProcessCommandError.noResult(executable: helper.lastPathComponent).presentationDescription()
                         : output
-                    self.pythonSession.finish(checkToken, state: .failed(message, canSkip: payloadReady), detection: detection)
                     throw InstallerError.userFacing(message)
                 }
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--qualify-python-check-failure") {
+                    throw InstallerError.localized("Qualification: simulated Glyphs Python check failure.")
+                }
+                #endif
                 self.pythonSession.finish(checkToken, state: .ready(response?["pythonVersion"] as? String), detection: detection)
                 Task { [weak self] in self?.refreshOptionalTools() }
                 self.timed("Glyphs Python preflight", since: preflightStart)
             } catch {
                 guard !Task.isCancelled, self.pythonSession.accepts(checkToken) else { return }
-                self.pythonSession.finish(checkToken, state: .failed(error.presentationDescription(), canSkip: payloadReady),
-                                        detection: self.pythonDetection)
-                self.initializationError = error.presentationDescription()
+                if let output = interruptedOutput.withLock({ $0 }) {
+                    detection = GlyphsPythonDetection.parse(output.stderr, checkID: checkID)
+                    for line in output.stderr.prefix(32768).split(separator: "\n") { self.record(String(line)) }
+                    self.diagnostic("python-check.helper-interrupted", operationID: checkID,
+                                    details: ["stdout": String(output.stdout.prefix(8192)), "partialOutputRetained": true])
+                }
+                let message = error.presentationDescription()
+                self.pythonSession.finish(checkToken, state: .verificationFailed(message, detection: detection),
+                                          detection: detection)
+                self.initializationError = message
                 self.diagnostic("python-check.failed", operationID: checkID,
                                 details: ["payloadReady": payloadReady, "error": error.localizedDescription,
                                           "elapsedSeconds": Date().timeIntervalSince(start)])

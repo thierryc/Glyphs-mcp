@@ -1,7 +1,7 @@
 {
   "name": "glyphs-mcp",
-  "releaseVersion": "2.10.1",
+  "releaseVersion": "2.11.0",
   "schemaVersion": 1,
-  "skillsDigest": "sha256:46fe6babf6998d0d65102319cfb8fe8c98efb889e18ea192f6016f651e5bf7d0",
-  "version": "2.10.1"
+  "skillsDigest": "sha256:b4b74dea8f0a2952b318487970d575c12024a9fff8a373feb67736c7347628e3",
+  "version": "2.11.0"
 }

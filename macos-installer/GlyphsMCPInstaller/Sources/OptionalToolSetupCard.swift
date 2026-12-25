@@ -164,16 +164,21 @@ struct BeztraceSetupView: View {
         } else if installer.checkingPython {
             ProgressView("Checking Glyphs Python…").controlSize(.small)
         } else if !installer.pythonReady {
-            if let error = installer.pythonSetupError {
+            if installer.pythonModuleMissing {
+                Text(LocalizedStringKey(GlyphsPythonSetupGuidance.missingTitle)).fontWeight(.semibold)
+                Text(GlyphsPythonSetupGuidance.missingInstructions)
+                if let error = installer.pythonSetupError {
+                    DisclosureGroup("Check details") {
+                        Text(verbatim: error).textSelection(.enabled)
+                    }
+                }
+            } else if let error = installer.pythonSetupError {
                 Text("Python check needs attention").fontWeight(.semibold)
                 Text(verbatim: error).foregroundStyle(.orange).textSelection(.enabled)
             } else {
                 Text("Set up Python in Glyphs")
             }
-            DesktopActionRow {
-                DesktopActionButton(title: "Open Python in Plugin Manager", action: installer.openPythonInPluginManager)
-                DesktopActionButton(title: "Check again", action: installer.checkGlyphsPython)
-            }.disabled(installer.operationsBusy)
+            GlyphsPythonSetupActions()
         } else if installer.running {
             closeGlyphs
         } else {

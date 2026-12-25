@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
@@ -8,7 +9,15 @@ validator = importlib.util.module_from_spec(spec); spec.loader.exec_module(valid
 
 class ValidationTests(unittest.TestCase):
     def test_seed_and_template(self):
-        self.assertEqual(validator.validate(), 16)  # 15 bundled skills and one optional entry.
+        self.assertEqual(validator.validate(), 18)
+
+    def test_ift_external_source(self):
+        entries = json.loads((validator.ROOT / 'registry.json').read_text())['skills']
+        entry, = [item for item in entries if item['name'] == 'glyphs-mcp-ift-export']
+        self.assertFalse(entry['bundled'])
+        self.assertEqual(entry['source']['repository'], 'https://github.com/thierryc/GlyphsIFT')
+        self.assertEqual(entry['source']['directory'], 'skills/' + entry['name'])
+        self.assertRegex(entry['source']['archiveSHA256'], r'^[0-9a-f]{64}$')
 
     def test_plain_and_block_metadata(self):
         parsed = validator.metadata(b'---\nname: test-skill\ndescription: >-\n  A focused\n  workflow\n---\n')

@@ -71,6 +71,7 @@ final class SharedInitializationTests: XCTestCase {
         ].joined(separator: "\n")
         let detected = try XCTUnwrap(GlyphsPythonDetection.parse(diagnostics, checkID: "new-copy"))
         XCTAssertEqual(detected.nativeVersion, "3.14.6")
+        XCTAssertEqual(detected.availability, .present)
         XCTAssertTrue(detected.isGlyphsModule)
         XCTAssertFalse(detected.path?.contains("wrong") == true)
         XCTAssertNil(GlyphsPythonDetection.parse(diagnostics, checkID: "unknown"))
@@ -80,6 +81,38 @@ final class SharedInitializationTests: XCTestCase {
         session.finish(check, state: .ready("3.14.6"), detection: detected)
         session.bind(copy("/Applications/Glyphs Copy.app"))
         XCTAssertNil(session.detection)
+    }
+
+    func testPythonFailureGuidanceRequiresEvidenceFromTheSameCheck() {
+        let absentLocations = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.default-candidates","candidates":[{"modulePresent":false,"isFile":false},{"modulePresent":false,"isFile":false}]}"#
+        let incompleteLocations = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.default-candidates","candidates":[{"modulePresent":true,"isFile":false},{"modulePresent":false,"isFile":false}]}"#
+        let unreadableLocations = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.default-candidates","candidates":[{"modulePresent":null,"isFile":false},{"modulePresent":false,"isFile":false}]}"#
+        let installedLocations = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.default-candidates","candidates":[{"modulePresent":true,"isFile":true},{"modulePresent":false,"isFile":false}]}"#
+        let absentPreference = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.preference","state":"absent"}"#
+        let emptyPreference = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.preference","state":"empty"}"#
+        let stalePreference = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.preference","state":"present","selectedPath":"/gone/Python","selectedFramework":{"isFile":false}}"#
+        let selectedFramework = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.preference","state":"present","selectedPath":"/custom/Python","selectedFramework":{"isFile":true}}"#
+        let failure = #"GLYPHS_MCP_SETUP:{"checkId":"current","event":"python.check-failed","reason":"framework-setting-missing"}"#
+        let otherCheck = installedLocations.replacingOccurrences(of: "current", with: "older")
+        let message = "Glyphs Python check exited with status 1.\nNo Python framework path configured."
+        let cases: [(events: [String], expected: GlyphsPythonDetection.Availability)] = [
+            ([absentLocations, absentPreference, failure, otherCheck], .missing),
+            ([absentLocations, emptyPreference, failure], .missing),
+            ([absentLocations, stalePreference, failure], .unknown),
+            ([absentLocations, absentPreference], .unknown),
+            ([incompleteLocations, absentPreference, failure], .unknown),
+            ([unreadableLocations, absentPreference, failure], .unknown),
+            ([installedLocations, absentPreference, failure], .present),
+            ([selectedFramework], .present),
+        ]
+        for (events, expected) in cases {
+            let detection = GlyphsPythonDetection.parse(events.joined(separator: "\n"), checkID: "current")
+            XCTAssertEqual(detection?.availability ?? .unknown, expected)
+            let state = GlyphsPythonCheckState.verificationFailed(message, detection: detection)
+            XCTAssertEqual(state.canSkip, expected == .present)
+            XCTAssertEqual(state.allowingUnverifiedInstallation().allowsInstallation, expected == .present)
+            XCTAssertEqual(state.error, message)
+        }
     }
 
     func testDiagnosticEventsKeepCorrelationAndRedactBeforePersistence() throws {

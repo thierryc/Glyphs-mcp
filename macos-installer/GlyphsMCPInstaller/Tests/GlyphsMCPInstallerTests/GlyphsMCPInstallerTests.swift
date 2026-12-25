@@ -3117,6 +3117,38 @@ exit 0
 		}
 	}
 
+	func testUpdateStagingDirectsDesktopReleasesToInstallerBeforeNetworkAccess() async throws {
+		let root = FileManager.default.temporaryDirectory
+			.appendingPathComponent("glyphs-mcp-stage-desktop-\(UUID().uuidString)", isDirectory: true)
+		defer { try? FileManager.default.removeItem(at: root) }
+		let paths = UpdateStagingPaths(home: root)
+		let client = FakeUpdateHTTPClient(responses: [:])
+		let service = UpdateStagingService(paths: paths, client: client, environment: [:])
+		let request = try UpdatePrepareRequest(
+			protocolVersion: UpdateHelperProtocol.currentVersion,
+			version: "2.10.1",
+			glyphsMajor: 4,
+			requestID: UUID()
+		)
+		do {
+			_ = try await service.prepare(request)
+			XCTFail("Expected the desktop installer to be required.")
+		} catch let error as UpdateStagingError {
+			XCTAssertEqual(error.code, "installer_required")
+		}
+		let decoder = JSONDecoder()
+		decoder.dateDecodingStrategy = .iso8601
+		let status = try decoder.decode(
+			UpdatePreparationStatus.self,
+			from: Data(contentsOf: paths.requestStatus(request.requestID))
+		)
+		XCTAssertEqual(status.phase, .failed)
+		XCTAssertEqual(status.errorCode, "installer_required")
+		XCTAssertTrue(status.message?.contains("desktop installer") == true)
+		XCTAssertTrue(client.requestedURLs.isEmpty)
+		XCTAssertFalse(FileManager.default.fileExists(atPath: paths.stagedVersion(request.version).path))
+	}
+
 	func testUpdateStagingRecordsBoundedNetworkFailureWithoutReadyArtifacts() async throws {
 		let root = FileManager.default.temporaryDirectory
 			.appendingPathComponent("glyphs-mcp-stage-timeout-\(UUID().uuidString)", isDirectory: true)

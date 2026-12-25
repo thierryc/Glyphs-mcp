@@ -28,11 +28,17 @@ def alphabet():
 
 
 def candidates(languages):
+    return _ranked_pairs(tuple(sorted(languages)))
+
+
+@lru_cache(maxsize=4)
+def _ranked_pairs(languages):
+    # Only immutable, bundled facts are shared between pages and documents.
     rows, _=contents(); found={}
-    for language in sorted(languages):
+    for language in languages:
         for rank,pair in enumerate(rows[language]):
             old=found.setdefault(pair,[rank,[]]);old[0]=min(old[0],rank);old[1].append(language)
-    return [(pair,value[1]) for pair,value in sorted(found.items(),key=lambda item:(item[1][0],item[0]))]
+    return tuple((pair, tuple(value[1])) for pair, value in sorted(found.items(), key=lambda item: (item[1][0], item[0])))
 
 
 def provenance():

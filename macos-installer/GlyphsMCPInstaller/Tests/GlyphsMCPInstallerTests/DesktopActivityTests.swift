@@ -3,6 +3,45 @@ import XCTest
 @testable import GlyphsMCPInstallerCore
 
 final class DesktopActivityTests: XCTestCase {
+    func testMonitorRefreshesReplacedAndDeletedMetadataAndRotatedToken() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let monitor = DesktopInstallationMonitor(home: home)
+        let initial = await monitor.installation()
+        try FileManager.default.createDirectory(at: initial.root, withIntermediateDirectories: true)
+        let receipt = initial.root.appendingPathComponent("installation.json")
+        try Data(#"{"components":["mcp"],"port":9851}"#.utf8).write(to: receipt, options: .atomic)
+        let first = await monitor.installation()
+        XCTAssertEqual(first.port, 9851)
+        XCTAssertTrue(first.hasServer)
+        try Data(#"{"components":["mcp"],"port":9852}"#.utf8).write(to: receipt, options: .atomic)
+        let second = await monitor.installation()
+        XCTAssertEqual(second.port, 9852)
+        let agent = home.appendingPathComponent("Library/LaunchAgents/\(DesktopIdentity.serviceLabel).plist")
+        try FileManager.default.createDirectory(at: agent.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["ProgramArguments": ["--port", "9853"]],
+                                            format: .binary, options: 0).write(to: agent, options: .atomic)
+        let overridden = await monitor.installation()
+        XCTAssertEqual(overridden.port, 9853)
+        for value in ["first", "rotated"] {
+            try Data((value + "\n").utf8).write(to: first.tokenURL, options: .atomic)
+            let token = try await monitor.token(at: first.tokenURL)
+            XCTAssertEqual(token, value)
+        }
+        try FileManager.default.removeItem(at: agent)
+        try FileManager.default.removeItem(at: receipt)
+        let final = await monitor.installation()
+        XCTAssertEqual(final, initial)
+    }
+
+    func testStatusEnvelopeRequiresSuccessAndData() throws {
+        let payload = #"{"sidecarVersion":"2.10.0","bridge":{"reachable":true},"worker":{"available":true}}"#
+        let status = try DesktopStatusRequest.decode(Data(#"{"ok":true,"data":\#(payload)}"#.utf8))
+        XCTAssertEqual(status.sidecarVersion, "2.10.0")
+        XCTAssertThrowsError(try DesktopStatusRequest.decode(Data(#"{"ok":false,"data":\#(payload)}"#.utf8)))
+        XCTAssertThrowsError(try DesktopStatusRequest.decode(Data(#"{"ok":true}"#.utf8)))
+    }
+
     func testHealthStatesAndPartialSignalsDecodeWithoutChangingConnection() throws {
         let checking = try JSONDecoder().decode(DesktopServerStatus.self, from: Data(#"{"sidecarVersion":"2.6.0","bridge":{"reachable":false,"checking":true},"worker":{"available":false}}"#.utf8))
         XCTAssertEqual(checking.title, "Checking Glyphs")

@@ -538,6 +538,11 @@ public struct UpdatePrepareRequest: Equatable {
 }
 
 public struct UpdateStagingError: LocalizedError, Equatable {
+	fileprivate static let desktopInstallerRequired = UpdateStagingError(
+		"installer_required",
+		"Use View Release to download the Glyphs MCP desktop installer."
+	)
+
 	public let code: String
 	public let message: String
 
@@ -957,7 +962,7 @@ public struct UpdateTrustVerifier {
 			}
 			let payload = try InstallerPayloadManifestResolver.resolve(payloadDirectory)
             guard payload.schemaVersion < 3 else {
-                throw UpdateStagingError("installer_required", "Open the Glyphs MCP installer to update the runtime, bridge and selected companions together.")
+                throw UpdateStagingError.desktopInstallerRequired
             }
 			guard let target = payload.targets[glyphsMajor] else {
 				throw UpdateStagingError("archive", "The installer payload does not contain the requested target.")
@@ -1316,6 +1321,9 @@ public struct UpdateStagingService {
 		try writeStatus(request, phase: .resolving)
 		do {
 			try Task.checkCancellation()
+			guard request.version.hasPrefix("0.") || request.version.hasPrefix("1.") else {
+				throw UpdateStagingError.desktopInstallerRequired
+			}
 			if let receipt = try reusableReceipt(for: request) {
 				try writeAuthorization(request)
 				try writeStatus(request, phase: .ready)

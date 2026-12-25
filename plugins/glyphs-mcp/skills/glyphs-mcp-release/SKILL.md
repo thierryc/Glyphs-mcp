@@ -25,5 +25,11 @@ signing, notarizing, uploading assets or publication. Treat each public release
 phase separately. Report the artifact paths, versions, checksums, installation
 receipt and actual acceptance results. See the repository release procedure.
 
+For every release, follow the download and update checks in
+`macos-installer/RELEASING.md`. If the release-test VM is unavailable, ask the
+maintainer to open VirtualBuddy and start it. Verify the signed upgrade in the
+VM, the anonymous public download and fresh install, and the actual public
+channel update before declaring the release verified.
+
 Use [release identity and setup checks](references/release-identity.md) for
 product/interface versions, the managed skill inventory, beta artifacts and feeds.

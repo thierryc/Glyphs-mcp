@@ -298,6 +298,15 @@ public struct DesktopGlyphsHealthPolicy: Codable, Equatable {
 }
 
 public enum DesktopStatusRequest {
+    public static func decode(_ data: Data) throws -> DesktopServerStatus {
+        struct Envelope: Decodable { let ok: Bool; let data: DesktopServerStatus? }
+        let envelope = try JSONDecoder().decode(Envelope.self, from: data)
+        guard envelope.ok, let status = envelope.data else {
+            throw InstallerError.localized("The server could not report its current activity.")
+        }
+        return status
+    }
+
     public static func make(port: Int, token: String) -> URLRequest {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/internal/status")!)
         // Current sidecars return a passive cache immediately. Retain the

@@ -1,0 +1,7 @@
+interface:
+  display_name: "Glyphs Spacecraft"
+  short_description: "Review Spacecraft 2 spacing and kerning across masters"
+  default_prompt: "Use $glyphs-mcp-spacecraft to review each master in Glyphs with local Spacecraft 2, verify spacing first, then review kerning against the updated outlines."
+
+policy:
+  allow_implicit_invocation: true

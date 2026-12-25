@@ -513,7 +513,6 @@ class UpdateCheckerTests(unittest.TestCase):
         self.assertIn("update_banner.addSubview_(update_action_button)", plugin_text)
         self.assertIn("update_banner.addSubview_(view_release_button)", plugin_text)
         self.assertIn("systemGreenColor", plugin_text)
-        self.assertNotIn('tr("update.installer_required")', plugin_text)
         self.assertIn('tr("update.disable_checks")', plugin_text)
         self.assertIn('tr("update.enable_checks")', plugin_text)
         self.assertIn("check_button.setEnabled_", plugin_text)
@@ -747,6 +746,44 @@ class UpdateCheckerTests(unittest.TestCase):
         plugin._helper_state = "compatible"
         plugin.UpdateAction_(None)
         self.assertEqual(preparations, [("1.6.0", 4)])
+
+    def test_desktop_release_offers_release_page_instead_of_preparation(self):
+        for cached in (False, True):
+            with self.subTest(cached=cached):
+                plugin_module, glyphs, _ = _load_plugin_module(self.module)
+                glyphs.defaults[plugin_module.IN_APP_UPDATES_DEFAULTS_KEY] = True
+                result = self.module.parse_release_metadata(
+                    self.stable_release("v2.10.1"), "1.5.4", checked_at=500
+                )
+                if cached:
+                    self.module.UpdatePreferences(glyphs.defaults).record_result(result)
+
+                plugin = plugin_module.MCPBridgePlugin()
+                plugin.settings()
+                plugin._server_is_running = lambda: False
+                plugin._current_port = lambda: 9680
+                plugin._selected_tool_profile_name = lambda: "Edit"
+                plugin._update_status_dot_pulse = lambda _state: None
+                plugin._status_color = lambda _state: None
+                plugin._update_action_button = _ControlStub()
+                plugin._view_release_button = _ControlStub()
+                plugin._update_status_field = _ControlStub()
+                if not cached:
+                    plugin._finish_update_check(0, result, None, False)
+
+                plugin._helper_state = "compatible"
+                plugin._refresh_status_panel()
+                self.assertTrue(plugin._update_action_button.hidden)
+                self.assertTrue(plugin._view_release_button.enabled)
+                self.assertEqual(
+                    plugin._update_status_field.value, "update.installer_required"
+                )
+                self.assertFalse(plugin._begin_helper_probe())
+                self.assertFalse(plugin._begin_update_preparation())
+                self.assertEqual(plugin_module._test_opened_urls, [])
+
+                plugin.OpenUpdateRelease_(None)
+                self.assertEqual(plugin_module._test_opened_urls, [result.release_url])
 
 
 class ActivityStatusMiddlewareTests(unittest.TestCase):

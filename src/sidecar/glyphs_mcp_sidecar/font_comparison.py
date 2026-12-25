@@ -19,6 +19,10 @@ from glyphs_mcp_protocol.font_comparison import CAPABILITY, MAX_BYTES, options, 
 
 REVISION = "cecdab703d462cfea25b748b19ea4813d3f4d680"
 DEFAULT_ROOT = Path.home() / "Library/Application Support/Glyphs MCP/optional-tools/diffenator"
+SIDECAR = Path(__file__).resolve().parents[1]
+CATALOG = SIDECAR / "optional-tools.json"
+if SIDECAR.parent.name == "src" and not CATALOG.exists():
+    CATALOG = SIDECAR.parent.parent / "integrations/optional-tools.json"
 
 
 def sha(path):
@@ -36,9 +40,9 @@ class ComparisonError(ValueError):
 
 
 class ComparisonWorker:
-    def __init__(self, root=DEFAULT_ROOT):
+    def __init__(self, root=DEFAULT_ROOT, *, catalog=CATALOG):
         self.root = Path(root)
-        self._availability = self._inspect_status()
+        self._availability = self._inspect_status(Path(catalog))
 
     def runtime(self):
         try:
@@ -49,32 +53,58 @@ class ComparisonWorker:
             root = self.root / version
             root.resolve().relative_to(self.root.resolve())
             manifest = json.loads((root / "runtime.json").read_text())
-            if manifest.get("schemaVersion") != 1 or manifest.get("tool") != "diffenator2" or manifest.get("sourceRevision") != REVISION:
+            if (not isinstance(manifest, dict) or manifest.get("schemaVersion") != 1
+                    or manifest.get("tool") != "diffenator2" or manifest.get("sourceRevision") != REVISION):
                 raise ValueError("unqualified Diffenator revision")
             architecture = "arm64" if platform.machine() == "arm64" else "x86_64"
             if manifest.get("architecture") != architecture:
                 raise ValueError("runtime architecture does not match this process")
             ownership = json.loads((self.root.parent / "receipt-diffenator.json").read_text())
-            if ownership.get("target") != str(root) or ownership.get("directory") != version:
+            if not isinstance(ownership, dict) or ownership.get("target") != str(root) or ownership.get("directory") != version:
                 raise ValueError("managed runtime receipt does not match the selected runtime")
             if root.is_symlink() or (root / "runtime.json").is_symlink():
                 raise ValueError("managed runtime must not be a symbolic link")
-            expected_manifest = ownership.get("files", {}).get(ownership.get("payloadRoot", "") + "/runtime.json")
+            inventory = ownership["files"]
+            if not isinstance(inventory, dict):
+                raise ValueError("invalid installation receipt inventory")
+            expected_manifest = inventory.get(ownership.get("payloadRoot", "") + "/runtime.json")
             if expected_manifest != sha(root / "runtime.json").removeprefix("sha256:"):
                 raise ValueError("runtime manifest differs from the verified installation")
+            files = manifest.get("files")
+            if not isinstance(files, dict) or "bin/python3" not in files or len(files) > 20000:
+                raise ValueError("invalid runtime file inventory")
             python = root / "bin/python3"
-            if not python.is_file() or not os.access(python, os.X_OK):
+            if python.is_symlink() or not python.is_file() or not os.access(python, os.X_OK):
                 raise ValueError("runtime Python is unavailable")
             return root, python, manifest
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise ComparisonError("comparison_runtime_unavailable", "Install Diffenator in Glyphs MCP Setup. " + str(exc)) from exc
+            raise ComparisonError("runtime_conflict", f"Diffenator runtime verification failed ({exc}).") from exc
 
-    def _inspect_status(self):
+    def _inspect_status(self, catalog):
+        # Even in a deferred release, verify an existing managed installation.
+        # A partial installation must never disappear behind a deferral notice.
+        markers = (self.root / "current.json", self.root.parent / "receipt-diffenator.json")
+        if not any(os.path.lexists(path) for path in markers):
+            try:
+                distribution = json.loads(catalog.read_text())["tools"]["diffenator"]["status"]
+            except (OSError, ValueError, KeyError, TypeError):
+                distribution = None
+            if distribution == "deferred":
+                return {"state": "deferred", "available": False, "jobCapabilities": [],
+                        "reason": "Diffenator distribution is deferred for this release. No action is required."}
+            return {"state": "missing", "available": False, "jobCapabilities": [],
+                    "error": {"code": "comparison_runtime_unavailable",
+                              "message": "The optional Diffenator runtime is not installed."}}
         try:
             _, _, manifest = self.runtime()
-            return {"available": True, "sourceRevision": manifest["sourceRevision"], "jobCapabilities": [CAPABILITY]}
+            return {"state": "available", "available": True, "sourceRevision": manifest["sourceRevision"], "jobCapabilities": [CAPABILITY]}
         except ComparisonError as exc:
-            return {"available": False, "jobCapabilities": [], "error": {"code": exc.code, "message": exc.message}}
+            return self._invalid_status(exc)
+
+    @staticmethod
+    def _invalid_status(exc):
+        return {"state": "invalid", "available": False, "jobCapabilities": [],
+                "error": {"code": exc.code, "message": exc.message}}
 
     def status(self):
         # Setup replaces runtimes only while the sidecar is stopped. Cache the
@@ -82,12 +112,29 @@ class ComparisonWorker:
         return copy.deepcopy(self._availability)
 
     def run(self, root, request, cancel):
-        runtime_root, python, manifest = self.runtime()
+        try:
+            runtime_root, python, manifest = self.runtime()
+            self._verify_files(runtime_root, manifest["files"], cancel)
+        except ComparisonError as exc:
+            if exc.code == "runtime_conflict":
+                self._availability = self._invalid_status(exc)
+            raise
+        except (OSError, ValueError) as exc:
+            conflict = ComparisonError("runtime_conflict", f"Diffenator file verification failed ({exc}).")
+            self._availability = self._invalid_status(conflict)
+            raise conflict from exc
+        request["unicodeData"] = str(runtime_root / "share/diffenator-ucd")
+        (root / "comparison-request.json").write_text(json.dumps(request))
+        command = [str(python), "-I", "-B", str(Path(__file__).with_name("diffenator_adapter.py")), str(root / "comparison-request.json")]
+        environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1")
+        environment["PATH"] = str(runtime_root / "bin") + ":/usr/bin:/bin"
+        run_process(command, root, environment, cancel)
+        return {k: manifest[k] for k in ("sourceRevision", "architecture", "pythonVersion", "unicodeVersion") if k in manifest}
+
+    @staticmethod
+    def _verify_files(runtime_root, files, cancel):
         # Setup authenticated the distribution; recheck its immutable inventory
         # before executing. Never resolve an ambient CLI or use shell=True.
-        files = manifest.get("files")
-        if not isinstance(files, dict) or not files or len(files) > 20000:
-            raise ComparisonError("runtime_conflict", "Diffenator runtime inventory is unavailable")
         for relative, checksum in files.items():
             if cancel.is_set():
                 raise ComparisonError("comparison_cancelled", "Comparison cancelled")
@@ -98,18 +145,11 @@ class ComparisonWorker:
                 raise ComparisonError("runtime_conflict", "Unsafe Diffenator runtime inventory")
             path.resolve().relative_to(runtime_root.resolve())
             if not path.is_file() or sha(path) != checksum:
-                raise ComparisonError("runtime_conflict", "Diffenator runtime changed; reinstall it from Setup")
+                raise ComparisonError("runtime_conflict", "Diffenator runtime files failed integrity verification.")
         expected = set(files) | {"runtime.json"}
         observed = {path.relative_to(runtime_root).as_posix() for path in runtime_root.rglob("*") if path.is_file()}
-        if observed != expected or "bin/python3" not in files:
-            raise ComparisonError("runtime_conflict", "Diffenator runtime inventory differs; reinstall it from Setup")
-        request["unicodeData"] = str(runtime_root / "share/diffenator-ucd")
-        (root / "comparison-request.json").write_text(json.dumps(request))
-        command = [str(python), "-I", "-B", str(Path(__file__).with_name("diffenator_adapter.py")), str(root / "comparison-request.json")]
-        environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1")
-        environment["PATH"] = str(runtime_root / "bin") + ":/usr/bin:/bin"
-        run_process(command, root, environment, cancel)
-        return {k: manifest[k] for k in ("sourceRevision", "architecture", "pythonVersion", "unicodeVersion") if k in manifest}
+        if observed != expected:
+            raise ComparisonError("runtime_conflict", "Diffenator runtime inventory differs from its manifest.")
 
 
 def run_process(command, cwd, environment, cancel, timeout=600):
@@ -211,8 +251,13 @@ def start(service, error_type, baseline_files, candidate_files, supplied_options
             wordlist = Path(normalized["userWordlist"])
             if not wordlist.is_absolute() or not wordlist.is_file() or wordlist.suffix.lower() not in (".csv", ".txt"):
                 raise ComparisonError("invalid_request", "userWordlist must be an absolute existing .txt or .csv file")
-        if not service.comparison_worker.status().get("available"):
-            raise ComparisonError("comparison_runtime_unavailable", "Install Diffenator in Glyphs MCP Setup before comparing fonts")
+        status = service.comparison_worker.status()
+        if not status.get("available"):
+            if status.get("state") == "deferred":
+                raise ComparisonError("comparison_deferred", status["reason"])
+            error = status.get("error") or {}
+            raise ComparisonError(error.get("code", "comparison_runtime_unavailable"),
+                                  error.get("message", "The optional Diffenator runtime is unavailable."))
     except (ProtocolError, ComparisonError) as exc:
         raise error_type(exc.code, exc.message) from exc
     request = {"kind": "font_comparison", "baseline": baseline, "candidate": candidate, "options": normalized}

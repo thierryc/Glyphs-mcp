@@ -422,7 +422,8 @@ private struct SkillCardPresentation {
             "glyphs-mcp-path-doctor": "Find outline problems and review suggested repairs.",
             "glyphs-mcp-release": "Check a local Glyphs MCP release before publishing.",
             "glyphs-mcp-scripting": "Create a focused script for a font task.",
-            "glyphs-mcp-spacing": "Prepare spacing suggestions from reference letters."
+            "glyphs-mcp-spacing": "Prepare spacing suggestions from reference letters.",
+            "glyphs-mcp-spacecraft": "Review local Spacecraft 2 spacing and kerning across masters."
         ]
         title = skill.title
         goal = skill.bundled ? goals[skill.name] ?? skill.description

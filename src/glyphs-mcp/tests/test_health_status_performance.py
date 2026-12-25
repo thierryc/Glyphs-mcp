@@ -130,3 +130,56 @@ def test_companion_history_sync_workflow_intake_and_health_progress_together(typ
     asyncio.run(exercise())
     assert bridge.applies == 0 and not bridge.adapter.save_calls
     assert bridge.adapter.value == 600 and source.read_text() == '600'
+
+
+def test_status_retry_after_immediate_startup_failure():
+    from glyphs_mcp_sidecar.health import StatusCache
+    from unittest.mock import Mock
+    delays = []
+    cache = StatusCache(Mock(side_effect=[OSError(), {'bridge': {'reachable': False}},
+                                         {'bridge': {'reachable': True}, 'activity': {'activeCount': 1}}]))
+
+    def observe(delay):
+        delays.append(delay)
+        if len(delays) == 4:
+            cache.stopped.set()
+
+    cache.wake.wait = observe
+    cache.stopped.wait = lambda delay: False
+    cache.start()
+    cache.thread.join(1)
+    assert delays == [0, 2, 4, 5]
+    cache.close()
+
+
+def test_mcp_history_page_is_small_and_feedback_shares_one_snapshot(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    _, _, _, service = setup(tmp_path)
+    for i in range(1000):
+        service.jobs._remember(dict(id=f'job_{i:032x}', status='completed', document={'id': 'doc_1'},
+                                    request={'kind': 'width_delta'}, createdAt=100+i, updatedAt=200+i))
+    service.jobs._remember(dict(id='job_open', status='applied', document={'id': 'doc_1'},
+                                request={'kind': 'width_delta'}, createdAt=1, updatedAt=2))
+    observed = Mock(wraps=service.get_status)
+    monkeypatch.setattr(service, 'get_status', observed)
+
+    async def exercise():
+        async with Client(create_server(service)) as client:
+            await client.call_tool('get_status', {})
+            assert observed.call_count == 1
+            observed.reset_mock()
+            first = await client.call_tool('list_tasks', {'limit': 1})
+            assert observed.call_count == 1
+            page = first.data['data']
+            assert page['version'] == 2 and 'index' not in page and page['nextCursor'] == 1
+            assert len(first.content[0].text.encode()) < 4096
+            assert len(page['tasks']) == 2 and page['tasks'][0]['id'] == 'job_open'
+            second = await client.call_tool('list_tasks', {'cursor': 1, 'limit': 1, 'include_index': True})
+            assert second.data['data']['revision'] == page['revision']
+            assert len(second.data['data']['index']) == 1001
+            assert second.data['data']['tasks'][0]['id'] == 'job_open'
+            assert second.data['data']['tasks'][1]['id'] != page['tasks'][1]['id']
+    try:
+        asyncio.run(exercise())
+    finally:
+        service.close()

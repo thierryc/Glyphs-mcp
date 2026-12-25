@@ -6,7 +6,7 @@ import json
 from starlette.responses import JSONResponse
 
 
-def register_routes(mcp, service, token):
+def register_routes(mcp, service, token, proof_usage=None):
     def authorized(request):
         peer = request.client.host if request.client else ""
         supplied = request.headers.get("authorization", "")
@@ -31,9 +31,18 @@ def register_routes(mcp, service, token):
     async def tasks(request):
         from .task_inventory import list_tasks
         params = request.query_params
-        return await respond(request, lambda: list_tasks(service, int(params.get('cursor', '0')),
-            int(params.get('limit', '50')), version=int(params.get('version', '1')),
-            revision=params.get('revision'), include_index=params.get('includeIndex') == '1'))
+
+        def load():
+            return list_tasks(service, int(params.get('cursor', '0')),
+                              int(params.get('limit', '50')), version=int(params.get('version', '1')),
+                              revision=params.get('revision'), include_index=params.get('includeIndex') == '1')
+
+        # Capture on the same event loop that records MCP responses. Usage can
+        # change even when the task revision is unchanged.
+        if proof_usage is not None and params.get('includeUsage') == '1' and authorized(request):
+            usage = proof_usage.snapshot()
+            return await respond(request, lambda: {**load(), 'proofUsage': usage})
+        return await respond(request, load)
 
     @mcp.custom_route("/internal/task-origins", methods=["POST"])
     async def task_origin(request):

@@ -10,7 +10,7 @@ for folder in ('protocol', 'sidecar'):
     sys.path.insert(0, str(ROOT / 'src' / folder))
 from glyphs_mcp_sidecar.service import SidecarService, ServiceError
 from glyphs_mcp_sidecar.jobs import JobStore
-from glyphs_mcp_sidecar.font_comparison import ComparisonError, ComparisonWorker, run_process
+from glyphs_mcp_sidecar.font_comparison import ComparisonError, ComparisonWorker, REVISION, run_process, sha
 from glyphs_mcp_protocol.font_comparison import validate_manifest, CAPABILITY
 
 
@@ -121,10 +121,78 @@ def test_discard_and_reopen_job_store(service):
     assert recovered.select({'discarded'}, document_id='a-live-document') == []
 
 
-def test_missing_optional_runtime_is_actionable(tmp_path):
-    worker = ComparisonWorker(tmp_path / 'missing')
-    assert worker.status()['available'] is False
-    assert 'Setup' in worker.status()['error']['message']
+@pytest.mark.parametrize('state,code', [
+    ('deferred', 'comparison_deferred'),
+    ('missing', 'comparison_runtime_unavailable'),
+    ('invalid', 'runtime_conflict'),
+])
+def test_comparison_status_and_request_agree(tmp_path, state, code):
+    class HealthyBridge:
+        def status(self):
+            return {'health': {'state': 'normal'}}
+
+    root = tmp_path / 'diffenator'
+    if state == 'missing':
+        catalog = tmp_path / 'qualified.json'
+        catalog.write_text(json.dumps({'tools': {'diffenator': {'status': 'qualified'}}}))
+        worker = ComparisonWorker(root, catalog=catalog)
+    else:
+        if state == 'invalid':
+            root.mkdir()
+            (root / 'current.json').write_text('broken')
+        worker = ComparisonWorker(root)
+    service = SidecarService(HealthyBridge(), jobs=JobStore(tmp_path / 'jobs'),
+                             worker=object(), comparison_worker=worker)
+    status = service.get_status()
+    comparison = status['comparisonWorker']
+    assert comparison['state'] == state
+    assert comparison['available'] is False
+    assert status['comparisonCapabilities'] == comparison['jobCapabilities'] == []
+    assert status['health']['state'] == 'normal'
+    if state == 'deferred':
+        assert 'error' not in comparison
+        assert 'deferred' in comparison['reason']
+    else:
+        assert comparison['error']['code'] == code
+    source = tmp_path / 'font.ttf'
+    source.touch()
+    with pytest.raises(ServiceError) as failure:
+        service.compare_fonts([str(source)], [str(source)])
+    assert failure.value.code == code
+    assert 'Setup' not in str(failure.value)
+    assert service.jobs.records() == []
+
+
+def test_deferred_catalog_does_not_hide_partial_install(tmp_path):
+    (tmp_path / 'receipt-diffenator.json').write_text('{}')
+    assert ComparisonWorker(tmp_path / 'diffenator').status()['state'] == 'invalid'
+
+
+def test_verified_runtime_and_late_integrity_failure(tmp_path):
+    import platform
+    root = tmp_path / 'diffenator'
+    version = root / 'fixture'
+    python = version / 'bin/python3'
+    python.parent.mkdir(parents=True)
+    python.write_bytes(b'fixture')
+    python.chmod(0o755)
+    (root / 'current.json').write_text(json.dumps({'directory': version.name}))
+    manifest = version / 'runtime.json'
+    manifest.write_text(json.dumps(dict(schemaVersion=1, tool='diffenator2', sourceRevision=REVISION,
+                                        architecture=platform.machine(), files={'bin/python3': sha(python)})))
+    (tmp_path / 'receipt-diffenator.json').write_text(json.dumps(dict(
+        directory=version.name, target=str(version), payloadRoot='runtime',
+        files={'runtime/runtime.json': sha(manifest).removeprefix('sha256:')})))
+    worker = ComparisonWorker(root)
+    assert worker.status()['state'] == 'available'
+    assert worker.status()['jobCapabilities'] == [CAPABILITY]
+    python.write_bytes(b'changed')
+    with pytest.raises(ComparisonError, match='integrity'):
+        worker.run(tmp_path, {}, Event())
+    assert worker.status()['state'] == 'invalid'
+    assert worker.status()['jobCapabilities'] == []
+    manifest.write_text('null')
+    assert ComparisonWorker(root).status()['state'] == 'invalid'
 
 
 def test_cancellation_terminates_subprocess(tmp_path):

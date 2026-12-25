@@ -48,7 +48,7 @@ struct DesktopPythonSetup: View {
         case .notChecked: return "Set up Python in Glyphs"
         case .checking: return "Checking Glyphs Python…"
         case .ready: return "Glyphs Python is ready"
-        case .failed: return "Python check needs attention"
+        case .failed: return installer.pythonModuleMissing ? GlyphsPythonSetupGuidance.missingTitle : "Python check needs attention"
         case .skipped: return "Python check skipped"
         }
     }
@@ -113,11 +113,14 @@ struct DesktopPythonSetup: View {
                 } else if installer.pythonCheck.isSkipped {
                     Text("Installation is enabled for this session. Python features may need setup afterward.")
                         .font(.callout).foregroundStyle(.secondary)
+                } else if installer.pythonModuleMissing {
+                    Text(GlyphsPythonSetupGuidance.missingInstructions)
+                        .font(.callout).foregroundStyle(.secondary)
                 } else if installer.pythonCheck.canSkip {
                     Text("The check could not confirm Python. If the Glyphs Python module is installed and working, you can allow installation anyway.")
                         .font(.callout).foregroundStyle(.secondary)
-                } else if !installer.pythonReady {
-                    Text("Install Python from Window → Plugin Manager → Modules in Glyphs. Relaunch Glyphs, select the Python marked ‘(Glyphs)’ in Settings → Addons, then relaunch again.")
+                } else if installer.pythonSetupError != nil {
+                    Text("Review the check details, then click Check again.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 if !installer.pythonReady {
@@ -133,22 +136,34 @@ struct DesktopPythonSetup: View {
                     }.font(.caption).foregroundStyle(.secondary)
                 }
                 if !installer.checkingPython {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { actions }
-                        VStack(alignment: .leading, spacing: 10) { actions }
-                    }.disabled(installer.operationsBusy)
+                    GlyphsPythonSetupActions(showsOverride: true)
                 }
             }
         }
     }
+}
 
-    @ViewBuilder private var actions: some View {
-        if installer.pythonCheck.canSkip {
-            DesktopActionButton(title: "Allow installation anyway", action: installer.allowInstallationWithoutPythonCheck)
-        }
-        DesktopActionButton(title: "Check again", action: installer.checkGlyphsPython)
-        if !installer.pythonReady {
-            DesktopActionButton(title: "Open Python in Plugin Manager", action: installer.openPythonInPluginManager)
-        }
+enum GlyphsPythonSetupGuidance {
+    static let missingTitle = "Install Glyphs Python to continue"
+    static let missingInstructions: LocalizedStringKey =
+        "In Glyphs, open Window → Plugin Manager → Modules and install Python. When it finishes, return here and click Check again."
+}
+
+struct GlyphsPythonSetupActions: View {
+    @EnvironmentObject private var installer: InstallerViewModel
+    var showsOverride = false
+
+    var body: some View {
+        DesktopActionRow {
+            if !installer.pythonReady {
+                DesktopActionButton(title: "Open Python in Plugin Manager",
+                                    emphasis: installer.pythonModuleMissing ? .primary : .secondary,
+                                    action: installer.openPythonInPluginManager)
+            }
+            DesktopActionButton(title: "Check again", action: installer.checkGlyphsPython)
+            if showsOverride && installer.pythonCheck.canSkip {
+                DesktopActionButton(title: "Allow installation anyway", action: installer.allowInstallationWithoutPythonCheck)
+            }
+        }.disabled(installer.operationsBusy)
     }
 }

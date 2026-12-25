@@ -36,6 +36,15 @@ def python_arguments(application, *, home=None, diagnostic=None):
         except (OSError, RuntimeError) as error:
             return {"path": str(path), "inspectionError": str(error)}
 
+    def module_present(path):
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return None
+        return True
+
     info = Path(application) / "Contents/Info.plist"
     if not info.is_file():
         emit("python.app", path=str(application), infoPlist="missing")
@@ -56,10 +65,13 @@ def python_arguments(application, *, home=None, diagnostic=None):
     candidates = []
     if diagnostic is not None or result.returncode != 0:
         roots = (Path(home) if home is not None else Path.home(), Path("/"))
-        candidates = [root / "Library/Application Support/Glyphs 4/Repositories/Python/Python.framework/Versions/Current/Python"
-                      for root in roots]
+        modules = [root / "Library/Application Support/Glyphs 4/Repositories/Python" for root in roots]
+        candidates = [module / "Python.framework/Versions/Current/Python" for module in modules]
         if diagnostic is not None:
-            emit("python.default-candidates", candidates=[observation(path) for path in candidates])
+            emit("python.default-candidates", candidates=[
+                {**observation(framework), "modulePresent": module_present(module)}
+                for module, framework in zip(modules, candidates)
+            ])
     if result.returncode == 0:
         selected = result.stdout.strip()
         if diagnostic is not None:

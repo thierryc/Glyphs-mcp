@@ -139,7 +139,16 @@ def test_only_reachable_advertised_bridge_capabilities_reach_sidecar_status(tmp_
     assert value.get_status()["readCapabilities"] == []
     bridge.status = lambda: {"protocol": 1, "readCapabilities": list(READ_CAPABILITIES)}
     value.status_cache.refresh()
-    assert value.get_status()["readCapabilities"] == list(READ_CAPABILITIES)
+    # Compact proof is a sidecar projection, available only over native proof.
+    assert value.get_status()["readCapabilities"] == [*READ_CAPABILITIES, "kerning.proof.compact.v1"]
+    other = [name for name in READ_CAPABILITIES if name != "kerning.proof.v1"]
+    bridge.status = lambda: {"protocol": 1, "readCapabilities": [*other, "kerning.proof.compact.v1"]}
+    value.status_cache.refresh()
+    assert value.get_status()["readCapabilities"] == other
+    bridge.status = lambda: {"reachable": False, "readCapabilities": list(READ_CAPABILITIES)}
+    value.status_cache.refresh()
+    assert value.get_status()["readCapabilities"] == []
+
     def unavailable():
         raise ConnectionError("stopped")
     bridge.status = unavailable

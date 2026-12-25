@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.11.0 — build 101
+
+- Added the managed Glyphs Spacecraft skill for spacing and kerning with a local Spacecraft 2 installation. Added Glyphs Incremental Webfonts to the community skill catalog.
+- Status distinguishes deferred Diffenator distribution from a missing or invalid runtime. Deferred comparisons no longer trigger installation advice.
+- Added compact kerning proofs and a usage view in Tasks. Repeated proof pages reuse ranked language pairs and check each returned glyph’s Unicode binding.
+- Reduced `list_tasks` response sizes by making the full history index opt-in with `include_index=true`. Open tasks still appear on every page.
+- Moved history checks outside workflow locks and limited how long background checks wait for Glyphs. The sidecar now backs off when Glyphs is unavailable at startup.
+- Reduced repeated health checks and moved desktop polling and response decoding off the main thread.
+
 ## 2.10.1 — build 100
 
 - Fixed the Glyphs Python check on macOS when no Python framework preference is saved. Beztrace setup can now find and verify the default Python installed through Glyphs’ Plugin Manager.

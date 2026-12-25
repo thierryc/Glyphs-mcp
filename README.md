@@ -25,7 +25,7 @@ unrelated agent configuration.
 
 Under **Companion Plugins → Optional plugins**, choose **Set up Beztrace…** to install the plugin and its engine together. Reopen Glyphs and choose **Path → Beztrace…** to start tracing. Managed setup supports Apple silicon on macOS 26.6.2 or later. See [Install and use Beztrace](content/workflows/beztrace.mdx).
 
-Diffenator is deferred to a future release and removed from Setup. No Diffenator runtime is distributed in 2.3.0.
+Diffenator distribution is deferred. Setup omits it and status reports the deferral without a health warning.
 
 The permanent app includes Setup, Tasks and Project destinations, a native menu-bar
 menu, a dedicated troubleshooting-log window, local and public templates,
